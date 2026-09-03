@@ -1,0 +1,44 @@
+{
+  "name": "qa-agent",
+  "version": "1.0.0",
+  "description": "Production-ready AI Agent built with Mastra (Single Agent + Deterministic Workflows, strictly no Sub-Agents, DingTalk Bot supported)",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "tsc",
+    "push": "tsx src/dingtalk/send.ts",
+    "bot:stream": "tsx src/dingtalk/stream.ts",
+    "bot:webhook": "tsx src/dingtalk/server.ts"
+  },
+  "keywords": [
+    "mastra",
+    "ai",
+    "agent",
+    "workflow",
+    "dingtalk",
+    "typescript"
+  ],
+  "author": "",
+  "license": "MIT",
+  "packageManager": "pnpm@10.32.1",
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.46",
+    "@ai-sdk/google": "^4.0.59",
+    "@ai-sdk/openai": "^4.0.53",
+    "@mastra/core": "^1.63.2",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "dingtalk-stream": "2.1.6-beta.1",
+    "dotenv": "^17.4.2",
+    "mastra": "^1.27.2",
+    "turndown": "^7.2.4",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.0",
+    "@types/turndown": "^5.0.6",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2"
+  }
+}

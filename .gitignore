@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env*.local
+*.log
+.DS_Store
+Thumbs.db
+
+# 本地生图产物
+data/images/*
+!data/images/.gitkeep

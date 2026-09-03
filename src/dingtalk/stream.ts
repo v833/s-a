@@ -1,0 +1,264 @@
+import dotenv from 'dotenv';
+import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
+import { jiraAgent } from '../mastra/agents/index.js';
+import { sendDingTalkMessage } from './client.js';
+import { renderDingTalkStreamingResponse } from './streaming.js';
+import { sessionManager } from './session.js';
+import { sendDingTalkImage } from './media.js';
+import { knowledgeManager } from '../mastra/knowledge/index.js';
+import { imageGenerator } from '../mastra/image/index.js';
+import type { DingTalkCallbackPayload } from './types.js';
+
+
+
+
+
+dotenv.config();
+
+const CLIENT_ID = process.env.DINGTALK_CLIENT_ID || process.env.DINGTALK_APP_KEY || '';
+const CLIENT_SECRET = process.env.DINGTALK_CLIENT_SECRET || process.env.DINGTALK_APP_SECRET || '';
+
+/**
+ * 启动钉钉 Stream 模式客户端 (WebSocket 双向长连接 + 流式渲染)
+ */
+export async function startDingTalkStreamClient() {
+  if (!CLIENT_ID || !CLIENT_SECRET) {
+    console.error('❌ [Stream 模式] 未检测到 Client ID (AppKey) 或 Client Secret (AppSecret)。');
+    console.log('请在 .env 文件中配置以下两项：');
+    console.log('  DINGTALK_CLIENT_ID=your_app_key (如 dingxxxxxx)');
+    console.log('  DINGTALK_CLIENT_SECRET=your_app_secret (如 SECxxx 或 AppSecret)\n');
+    process.exit(1);
+  }
+
+  console.log('====================================================');
+  console.log('🚀 正在启动 Mastra 钉钉 Stream 长连接客户端 (支持流式渲染)...');
+  console.log(`🔑 Client ID: ${CLIENT_ID.slice(0, 8)}...`);
+  console.log('📡 连接模式: 官方 WebSocket 实时双向长连接 (无需公网 IP)');
+  console.log('✨ 渲染模式: 支持 AI 卡片流式打字机渲染 (Streaming Cards)');
+  console.log('====================================================\n');
+
+  const client = new DWClient({
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    debug: false,
+  });
+
+  // 注册群聊机器人 @ 消息监听
+  client.registerCallbackListener(TOPIC_ROBOT, async (downstream) => {
+    const { messageId } = downstream.headers;
+    let payload: DingTalkCallbackPayload;
+
+    try {
+      payload = JSON.parse(downstream.data);
+    } catch (e) {
+      console.error('解析 Stream 消息失败:', e);
+      client.socketCallBackResponse(messageId, { status: 'SUCCESS' });
+      return;
+    }
+
+    const userQuery = payload.text?.content?.trim() || '';
+    const senderNick = payload.senderNick || '用户';
+    const senderStaffId = payload.senderStaffId || payload.senderId;
+    const sessionWebhook = payload.sessionWebhook;
+
+    console.log(`\n📩 [Stream] 收到群内来自【${senderNick}】的提问: "${userQuery}"`);
+
+    // 立即向钉钉网关发送 ACK 响应，防止消息重试
+    client.socketCallBackResponse(messageId, {
+      code: 200,
+      headers: {},
+      message: 'SUCCESS',
+      data: JSON.stringify({ status: 'ok' }),
+    });
+
+    if (!userQuery) {
+      if (sessionWebhook) {
+        await sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: '企业助手提示',
+            text: '你好！我是企业智能问答助手。\n\n- 💡 **技术与业务问答**：支持日常技术探讨、编程协助与联网搜索。\n- 📌 **Jira 研发管理**：直接提及工单号（如 CAD3D-12169），或输入 `/jira` 快速激活。\n- 🗺️ **高德地图出行**：支持天气查询、周边地点检索、两地路线规划（可输入 `/amap` 或直接询问天气/路线）。\n- 🔄 **多轮对话记忆**：默认支持上下文多轮追问；输入 `/clear` 或 `/reset` 可清空当前会话记忆。\n- 📚 **本地问答知识库**：问答全自动沉淀在本地 Markdown 文件中；输入 `/kb` 查看概览，输入 `/kb 关键词` 可直接检索历史记录。\n- 🎨 **AI 绘图与图生图**：支持输入 `/draw 描述` 或让助手画图；支持连续图生图（如“把上一张图改成赛博朋克风”），生成后自动在会话中渲染展示大图。',
+          },
+        });
+      }
+
+      return;
+    }
+
+    const sessionKey = sessionManager.getSessionKey(payload);
+
+    // 快捷清除上下文指令响应
+    if (sessionManager.isClearCommand(userQuery)) {
+      sessionManager.clearSession(sessionKey);
+      const clearReply = '🧹 **已清空当前对话上下文记忆**\n\n历史记忆已重置，我们可以开始全新的话题了！';
+      await renderDingTalkStreamingResponse({
+        payload,
+        fullText: clearReply,
+        senderStaffId,
+        title: '会话已重置',
+      });
+      console.log(`🧹 [Stream] 用户【${senderNick}】已清空上下文记忆 (${sessionKey})`);
+      return;
+    }
+
+    // 快捷本地知识库检索与概览指令 (/kb 或 /kb 关键词)
+    if (userQuery === '/kb' || userQuery.startsWith('/kb ') || userQuery.startsWith('/kb\n')) {
+      const kbKeyword = userQuery.replace('/kb', '').trim();
+      let kbReply = '';
+      if (!kbKeyword) {
+        const stats = await knowledgeManager.getStats();
+        kbReply = [
+          '### 📚 企业本地知识库概览',
+          `- **已沉淀问答总数**: ${stats.totalCount} 篇`,
+          `- **存储格式**: Markdown 文件（保存在 \`data/knowledge/qa/\`，索引位于 \`data/knowledge/INDEX.md\`）`,
+          '',
+          '**最新沉淀问答**: ',
+          stats.recentItems.length ? stats.recentItems.join('\n') : '暂无问答记录（每次有效问答后将全自动沉淀）',
+          '',
+          '👉 **快速检索**: 发送 `/kb 关键词`（例如 `/kb 天气`、`/kb 网关`）可直接检索知识库。',
+        ].join('\n');
+      } else {
+        const searchRes = await knowledgeManager.search(kbKeyword, 3);
+        if (searchRes.length === 0) {
+          kbReply = `[企业本地知识库] 未检索到与 "${kbKeyword}" 相关的历史问答记录。`;
+        } else {
+          const lines = [`### 🔍 知识库检索结果: "${kbKeyword}"\n`];
+          for (let i = 0; i < searchRes.length; i++) {
+            const item = searchRes[i];
+            lines.push(`**${i + 1}. ${item.title}**`);
+            lines.push(`- **问答索引**: \`${item.relativeLink}\``);
+            lines.push(`- **历史提问**: ${item.question}`);
+            lines.push(`- **解答摘要**: ${item.answerSnippet}`);
+            lines.push('');
+          }
+          kbReply = lines.join('\n');
+        }
+      }
+
+      await renderDingTalkStreamingResponse({
+        payload,
+        fullText: kbReply,
+        senderStaffId,
+        title: '企业知识库',
+      });
+      return;
+    }
+
+    try {
+      const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery);
+      const isAmapQuery = userQuery.startsWith('/amap') || userQuery.startsWith('/map');
+      const isDrawQuery =
+        userQuery.startsWith('/draw') ||
+        userQuery.startsWith('/image') ||
+        userQuery.includes('画图') ||
+        userQuery.includes('生成图片') ||
+        userQuery.includes('图生图') ||
+        userQuery.includes('把这张图') ||
+        userQuery.includes('基于这张图') ||
+        (userQuery.includes('改成') && (userQuery.includes('风格') || userQuery.includes('色调') || userQuery.includes('背景') || userQuery.includes('质感')));
+      let replyTitle = '企业问答助手回复';
+      if (isJiraQuery) replyTitle = 'Jira 研发管理回复';
+      else if (isAmapQuery) replyTitle = '高德地图服务回复';
+      else if (isDrawQuery) replyTitle = 'AI 图像生成回复';
+
+      // 获取历史上下文并组装多轮消息列表
+      const history = sessionManager.getMessages(sessionKey);
+      const messages = [
+        ...history,
+        { role: 'user' as const, content: userQuery },
+      ];
+
+      if (isDrawQuery && sessionWebhook) {
+        sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: '正在生成图片',
+            text: '🎨 **AI 图像绘制中...**\n\n正在为您构思画面并调用模型进行渲染/图生图重绘（预计耗时 40~60 秒），生成完成后将自动在此投放大图，请稍候！',
+          },
+        }).catch(() => {});
+      }
+
+
+      console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
+      const generateResult = await jiraAgent.generate(messages as any);
+      let replyText = generateResult.text || '已处理完成，暂无文本回复。';
+
+
+
+      // 检查是否有生成的钉钉图片资产
+      const pendingImage = imageGenerator.popPendingImage();
+      const picUrlMatch = replyText.match(/<!--\s*DINGTALK_IMAGE_PIC_URL:\s*([^\s>]+)\s*-->/);
+      const targetPicUrl = pendingImage?.publicUrl || (picUrlMatch ? picUrlMatch[1] : undefined);
+      const mediaMatch = replyText.match(/<!--\s*DINGTALK_IMAGE_MEDIA_ID:\s*([^\s>]+)\s*-->/);
+      const targetMediaId = pendingImage?.mediaId || (mediaMatch ? mediaMatch[1] : undefined);
+
+      // 双重保障 1: 如果正文中未内嵌 markdown 图片标签，但有公网 URL，自动在末尾追加渲染语法
+      if (targetPicUrl && !replyText.includes('![')) {
+        replyText = `${replyText}\n\n![${pendingImage?.prompt || 'AI 生成图片'}](${targetPicUrl})\n`;
+      }
+
+      // 追加记录当前轮对话到会话历史
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery });
+      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: replyText });
+
+      // 全自动静默记录问答到本地 Markdown 知识库
+      knowledgeManager.recordQA(userQuery, replyText).catch((err) => {
+        console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
+      });
+
+      // 调用流式渲染引擎输出 Markdown 文本
+      await renderDingTalkStreamingResponse({
+        payload,
+        fullText: replyText,
+        senderStaffId,
+        title: replyTitle,
+      });
+
+      // 双重保障 2: 向会话发送原生独立大图卡片 (优先使用合法 picURL)
+      if (sessionWebhook && (targetPicUrl || targetMediaId)) {
+        console.log(`🖼️ [Stream] 正在向钉钉推送原生大图卡片 (picURL: ${targetPicUrl || 'none'}, mediaId: ${targetMediaId || 'none'})...`);
+        await sendDingTalkImage({
+          webhookUrl: sessionWebhook,
+          picUrl: targetPicUrl,
+          mediaId: targetMediaId,
+          atUserId: senderStaffId,
+        }).catch((err) => {
+          console.error('⚠️ [Stream] 推送钉钉大图展示失败:', err);
+        });
+      }
+
+
+
+      console.log(`✅ [Stream] 回复已成功交付给【${senderNick}】`);
+
+
+
+    } catch (err: any) {
+      console.error('❌ [Stream] Agent 推理失败:', err?.message || err);
+      if (sessionWebhook) {
+        await sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: '异常通知',
+            text: `抱歉，在处理您的请求时遇到异常: ${err?.message || '未知错误'}`,
+          },
+        });
+      }
+    }
+  });
+
+  try {
+    await client.connect();
+    console.log('🟢 [Stream] 与钉钉官方网关长连接已建立，正在实时监听群聊消息...\n');
+  } catch (err: any) {
+    console.error('❌ [Stream] 连接失败:', err?.message || err);
+    console.log('请检查 DINGTALK_CLIENT_ID (AppKey) 与 DINGTALK_CLIENT_SECRET (AppSecret) 是否正确。');
+  }
+
+  return client;
+}
+
+// 支持直接运行
+if (process.argv[1]?.endsWith('stream.ts') || process.argv[1]?.endsWith('stream.js')) {
+  startDingTalkStreamClient();
+}
