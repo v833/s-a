@@ -173,7 +173,41 @@ export async function renderDingTalkStreamingResponse(options: {
   const conversationId = payload.conversationId || (payload as any).openConversationId || ''
   const outTrackId = `track-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
+  // 0. 检查是否为拟人化多消息拆分协议 (---SPLIT---)
+  if (fullText.includes('---SPLIT---') && sessionWebhook) {
+    const parts = fullText
+      .split(/---SPLIT---/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 4); // 单次最多拆分为 4 条，防刷屏防限流
+
+    if (parts.length > 1) {
+      console.log(`💬 [多消息连发] 检测到拟人化分条协议，即将顺序弹出 ${parts.length} 条独立消息气泡...`);
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        const atText = i === 0 && senderStaffId ? `@${senderStaffId} ` : '';
+
+        await sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: title || '助手回复',
+            text: `${atText}${part}`,
+          },
+          at: i === 0 && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
+        });
+
+        // 间隔 500ms 模拟真人发送节奏并保障钉钉客户端顺序一致
+        if (i < parts.length - 1) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+      console.log(`🏁 [多消息连发] 全部 ${parts.length} 条独立消息气泡已成功交付！`);
+      return;
+    }
+  }
+
   // 1. 检查并尝试使用钉钉官方 AI 互动卡片流式输出
+
   let hasCard = false
   if (CARD_TEMPLATE_ID && conversationId) {
     hasCard = await sendInitialStreamingCard({

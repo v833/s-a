@@ -202,27 +202,58 @@ async function handleDingTalkWebhook(
         replyText = `${replyText}\n\n![${pendingImage?.prompt || 'AI 生成图片'}](${targetPicUrl})\n`
       }
 
-      // 追加记录当前轮对话到会话历史
-      sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery })
-      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: replyText })
+      // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
+      const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery });
+      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
 
       // 全自动静默记录问答到本地 Markdown 知识库
-      knowledgeManager.recordQA(userQuery, replyText).catch((err) => {
-        console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err)
-      })
+      knowledgeManager.recordQA(userQuery, cleanHistoryText).catch((err) => {
+        console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
+      });
 
-      const replyMsg = buildMarkdownResponse(replyTitle, replyText, senderStaffId)
+      // 检查是否为拟人化多消息拆分协议 (---SPLIT---)
+      if (replyText.includes('---SPLIT---')) {
+        const parts = replyText
+          .split(/---SPLIT---/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 4);
 
-      // 如果尚未超时且尚未向 HTTP 响应，则直接同步返回
-      if (!isResponded) {
-        isResponded = true
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify(replyMsg))
-        console.log(`✅ [DingTalk] 已同步响应【${senderNick}】`)
-      } else if (sessionWebhook) {
-        // 若已超时，通过 sessionWebhook 异步推送回群
-        await sendDingTalkMessage(sessionWebhook, replyMsg)
-        console.log(`✅ [DingTalk] 已通过 sessionWebhook 异步推送回复给【${senderNick}】`)
+        if (parts.length > 1) {
+          console.log(`💬 [DingTalk] 检测到拟人化多分条协议，正在顺序弹出 ${parts.length} 条独立消息气泡...`);
+          let startIndex = 0;
+          if (!isResponded) {
+            isResponded = true;
+            const firstMsg = buildMarkdownResponse(replyTitle, parts[0], senderStaffId);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(firstMsg));
+            startIndex = 1;
+          }
+
+          if (sessionWebhook) {
+            for (let i = startIndex; i < parts.length; i++) {
+              await new Promise((r) => setTimeout(r, 500));
+              const nextMsg = buildMarkdownResponse(replyTitle, parts[i]);
+              await sendDingTalkMessage(sessionWebhook, nextMsg).catch(() => {});
+            }
+          }
+          console.log(`✅ [DingTalk] 已成功向【${senderNick}】交付全部 ${parts.length} 条独立气泡！`);
+        }
+      } else {
+        const replyMsg = buildMarkdownResponse(replyTitle, replyText, senderStaffId);
+
+        // 如果尚未超时且尚未向 HTTP 响应，则直接同步返回
+        if (!isResponded) {
+          isResponded = true;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(replyMsg));
+          console.log(`✅ [DingTalk] 已同步响应【${senderNick}】`);
+        } else if (sessionWebhook) {
+          // 若已超时，通过 sessionWebhook 异步推送回群
+          await sendDingTalkMessage(sessionWebhook, replyMsg);
+          console.log(`✅ [DingTalk] 已通过 sessionWebhook 异步推送回复给【${senderNick}】`);
+        }
       }
 
       // 双重保障 2: 向会话发送原生独立大图卡片 (优先使用合法 picURL)

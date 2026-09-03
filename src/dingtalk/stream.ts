@@ -197,14 +197,16 @@ export async function startDingTalkStreamClient() {
         replyText = `${replyText}\n\n![${pendingImage?.prompt || 'AI 生成图片'}](${targetPicUrl})\n`;
       }
 
-      // 追加记录当前轮对话到会话历史
+      // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
+      const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
       sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery });
-      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: replyText });
+      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
 
       // 全自动静默记录问答到本地 Markdown 知识库
-      knowledgeManager.recordQA(userQuery, replyText).catch((err) => {
+      knowledgeManager.recordQA(userQuery, cleanHistoryText).catch((err) => {
         console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
       });
+
 
       // 调用流式渲染引擎输出 Markdown 文本
       await renderDingTalkStreamingResponse({
