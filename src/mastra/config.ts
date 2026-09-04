@@ -91,6 +91,13 @@ export function getModel(options: ModelConfigOptions = {}): any {
 }
 
 /**
+ * 默认模型采样温度 (默认 0.8)
+ */
+export const defaultTemperature: number = process.env.DEFAULT_MODEL_TEMPERATURE
+  ? parseFloat(process.env.DEFAULT_MODEL_TEMPERATURE)
+  : 0.8
+
+/**
  * 默认导出的模型实例
  */
-export const defaultModel: any = getModel()
+export const defaultModel: any = getModel({ temperature: defaultTemperature })

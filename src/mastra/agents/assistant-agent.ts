@@ -1,5 +1,5 @@
 import { Agent } from '@mastra/core/agent';
-import { defaultModel } from '../config.js';
+import { defaultModel, defaultTemperature } from '../config.js';
 import {
   jiraGetIssueTool,
   jiraSearchIssuesTool,
@@ -106,6 +106,14 @@ Jira 功能是你内置的专职研发子模块。
 【日常企业问答模式】
 - 对于不涉及 Jira、高德地图、本地知识库、AI生图、不需要联网事实检索的通用技术问题、代码编写、架构设计、思路探讨等，请直接以资深企业工程师的专业视角友好、高效解答，切勿无故触发无关工具。`,
   model: defaultModel,
+  defaultOptions: {
+    maxSteps: 8,
+    modelSettings: { temperature: defaultTemperature },
+  } as any,
+  defaultGenerateOptionsLegacy: {
+    maxSteps: 8,
+    temperature: defaultTemperature,
+  } as any,
 
   tools: {
     jiraGetIssueTool,

@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { jiraAgent } from '../mastra/agents/index.js';
+import { defaultTemperature } from '../mastra/config.js';
 import { sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
@@ -180,8 +181,12 @@ export async function startDingTalkStreamClient() {
       }
 
 
-      console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
-      const generateResult = await jiraAgent.generate(messages as any, { maxSteps: 8 } as any);
+      console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样温度: ${defaultTemperature}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
+      const generateResult = await jiraAgent.generate(messages as any, {
+        maxSteps: 8,
+        temperature: defaultTemperature,
+        modelSettings: { temperature: defaultTemperature },
+      } as any);
       let replyText = extractAgentReplyText(generateResult);
 
 

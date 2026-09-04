@@ -1,6 +1,7 @@
 import http from 'node:http'
 import dotenv from 'dotenv'
 import { jiraAgent } from '../mastra/agents/index.js'
+import { defaultTemperature } from '../mastra/config.js'
 import { verifyDingTalkSignature, sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
@@ -186,9 +187,13 @@ async function handleDingTalkWebhook(
       }
 
       console.log(
-        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
+        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样温度: ${defaultTemperature}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
-      const generateResult = await jiraAgent.generate(messages as any, { maxSteps: 8 } as any)
+      const generateResult = await jiraAgent.generate(messages as any, {
+        maxSteps: 8,
+        temperature: defaultTemperature,
+        modelSettings: { temperature: defaultTemperature },
+      } as any)
       let replyText = extractAgentReplyText(generateResult)
 
       // 检查是否有生成的钉钉图片资产
