@@ -7,13 +7,14 @@
  * 3. TTL 自动过期: 超过 30 分钟无新交互自动清理，杜绝内存泄漏。
  * 4. 快捷指令: 支持 /clear 或 /reset 一键重置会话。
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import type { DingTalkCallbackPayload } from './types.js';
 
 export type ChatMessage =
   | { role: 'user'; content: string }
   | { role: 'assistant'; content: string }
   | { role: 'system'; content: string };
-
 
 interface SessionRecord {
   lastActiveAt: number;
@@ -30,7 +31,13 @@ export class SessionManager {
   /** 会话过期时间（默认 30 分钟） */
   public sessionTtlMs = 30 * 60 * 1000;
 
+  /** 本地会话持久化存储路径 */
+  private storageFile: string;
+
   private constructor() {
+    this.storageFile = path.join(process.cwd(), 'data', 'sessions.json');
+    this.loadFromDisk();
+
     // 每 10 分钟定期扫描清理超时会话
     setInterval(() => {
       this.cleanupExpiredSessions();
@@ -45,18 +52,63 @@ export class SessionManager {
   }
 
   /**
+   * 从磁盘加载持久化会话
+   */
+  private loadFromDisk(): void {
+    try {
+      if (fs.existsSync(this.storageFile)) {
+        const raw = fs.readFileSync(this.storageFile, 'utf-8');
+        const parsed = JSON.parse(raw) as Record<string, SessionRecord>;
+        const now = Date.now();
+
+        for (const [key, record] of Object.entries(parsed)) {
+          if (now - record.lastActiveAt <= this.sessionTtlMs && Array.isArray(record.messages)) {
+            this.sessions.set(key, record);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('⚠️ [SessionManager] 读取本地会话缓存失败，使用空会话:', err);
+    }
+  }
+
+  /**
+   * 将当前有效会话持久化到磁盘
+   */
+  private saveToDisk(): void {
+    try {
+      const dataDir = path.dirname(this.storageFile);
+      if (!fs.existsSync(dataDir)) {
+        fs.mkdirSync(dataDir, { recursive: true });
+      }
+
+      const dump: Record<string, SessionRecord> = {};
+      const now = Date.now();
+      for (const [key, record] of this.sessions.entries()) {
+        if (now - record.lastActiveAt <= this.sessionTtlMs) {
+          dump[key] = record;
+        }
+      }
+
+      fs.writeFileSync(this.storageFile, JSON.stringify(dump, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('⚠️ [SessionManager] 持久化会话缓存失败:', err);
+    }
+  }
+
+  /**
    * 根据钉钉回调 Payload 提取精准的 Session Key
-   * - 群聊 (conversationType === '2'): ${conversationId}:${senderStaffId}，防止群内串话
-   * - 单聊 (conversationType === '1'): ${conversationId} 或 ${senderStaffId}
+   * - 群聊 (conversationType === '2'): group:${conversationId}，群内共享会话记忆，支持多人追问
+   * - 单聊 (conversationType === '1'): user:${senderStaffId || senderId}，按用户独立隔离
    */
   public getSessionKey(payload: DingTalkCallbackPayload): string {
-    const cid = payload.conversationId || 'default-conv';
-    const uid = payload.senderStaffId || payload.senderId || 'anonymous-user';
-
     if (payload.conversationType === '2') {
-      return `${cid}:${uid}`;
+      const cid = payload.conversationId || 'default-group';
+      return `group:${cid}`;
     }
-    return cid !== 'default-conv' ? cid : uid;
+
+    const uid = payload.senderStaffId || payload.senderId || payload.conversationId || 'anonymous-user';
+    return `user:${uid}`;
   }
 
   /**
@@ -83,6 +135,7 @@ export class SessionManager {
     const now = Date.now();
     if (now - record.lastActiveAt > this.sessionTtlMs) {
       this.sessions.delete(sessionKey);
+      this.saveToDisk();
       return [];
     }
 
@@ -111,13 +164,17 @@ export class SessionManager {
     if (record.messages.length > this.maxMessagesPerSession) {
       record.messages = record.messages.slice(-this.maxMessagesPerSession);
     }
+
+    this.saveToDisk();
   }
 
   /**
    * 清除指定会话的上下文
    */
   public clearSession(sessionKey: string): boolean {
-    return this.sessions.delete(sessionKey);
+    const res = this.sessions.delete(sessionKey);
+    this.saveToDisk();
+    return res;
   }
 
   /**
@@ -125,10 +182,15 @@ export class SessionManager {
    */
   private cleanupExpiredSessions(): void {
     const now = Date.now();
+    let changed = false;
     for (const [key, record] of this.sessions.entries()) {
       if (now - record.lastActiveAt > this.sessionTtlMs) {
         this.sessions.delete(key);
+        changed = true;
       }
+    }
+    if (changed) {
+      this.saveToDisk();
     }
   }
 }

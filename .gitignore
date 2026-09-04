@@ -6,6 +6,7 @@ dist
 .DS_Store
 Thumbs.db
 
-# 本地生图产物
+# 本地生图产物与运行时会话缓存
 data/images/*
 !data/images/.gitkeep
+data/sessions.json

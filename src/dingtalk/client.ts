@@ -69,3 +69,70 @@ export async function sendDingTalkMessage(
   const data = (await response.json()) as { errcode: number; errmsg: string };
   return data;
 }
+
+/**
+ * 从 Mastra Agent 的推理结果中深度提取有效回复文本
+ * 优先级: 正式正文 text -> 思考链 reasoningText -> steps 历史输出 -> toolResults 工具结果 -> 友好兜底
+ */
+export function extractAgentReplyText(generateResult: any): string {
+  if (!generateResult) {
+    return '已完成处理，暂无文本回复。';
+  }
+
+  // 1. 优先使用模型正式正文输出
+  const text = generateResult.text?.trim();
+  if (text) return text;
+
+  // 2. 回退检查 reasoningText / reasoning (针对思考型模型如 Gemini Flash Thinking, DeepSeek-R1)
+  const reasoning = generateResult.reasoningText?.trim() || generateResult.reasoning?.trim();
+  if (reasoning) {
+    console.log('💡 [Agent] 正文为空，回退提取 reasoningText 思考链输出作为回复');
+    return reasoning;
+  }
+
+  // 3. 回退检查 steps 中是否包含某个 step 的非空 text
+  if (Array.isArray(generateResult.steps) && generateResult.steps.length > 0) {
+    for (let i = generateResult.steps.length - 1; i >= 0; i--) {
+      const stepText = generateResult.steps[i]?.text?.trim();
+      if (stepText) return stepText;
+    }
+
+    // 4. 如果所有 step 的 text 都为空，但有工具执行返回的结果 (如 web_search 返回了搜索摘要)
+    const lastStepWithResults = [...generateResult.steps]
+      .reverse()
+      .find((s: any) => Array.isArray(s.toolResults) && s.toolResults.length > 0);
+
+    if (lastStepWithResults) {
+      const toolOutput = lastStepWithResults.toolResults
+        .map((tr: any) => {
+          const res = tr.result;
+          if (typeof res === 'string') return res;
+          if (typeof res === 'object') return JSON.stringify(res, null, 2);
+          return '';
+        })
+        .filter(Boolean)
+        .join('\n\n');
+
+      if (toolOutput) {
+        console.log('💡 [Agent] 正文与思考均为空，提取工具执行结果 (toolResults) 作为回复');
+        return toolOutput;
+      }
+    }
+  }
+
+  return '已处理完成，本次未生成更多文本内容。如需联网检索，建议补充具体关键词再次提问。';
+}
+
+/**
+ * 格式化送入大模型及会话历史的用户消息
+ * 在消息前插入当前时间戳（精确到秒），并在群聊时附带发言人昵称，辅助模型掌握即时时效性与多人语境
+ */
+export function formatContextualQuery(userQuery: string, senderNick?: string, isGroup = false): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  if (isGroup && senderNick) {
+    return `[${dateStr}] [${senderNick}]: ${userQuery}`;
+  }
+  return `[${dateStr}]: ${userQuery}`;
+}

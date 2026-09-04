@@ -1,7 +1,7 @@
 import http from 'node:http'
 import dotenv from 'dotenv'
 import { jiraAgent } from '../mastra/agents/index.js'
-import { verifyDingTalkSignature, sendDingTalkMessage } from './client.js'
+import { verifyDingTalkSignature, sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
 import { knowledgeManager } from '../mastra/knowledge/index.js'
@@ -170,9 +170,10 @@ async function handleDingTalkWebhook(
       else if (isAmapQuery) replyTitle = '高德地图服务回复'
       else if (isDrawQuery) replyTitle = 'AI 图像生成回复'
 
-      // 获取历史上下文并组装多轮消息列表
+      // 获取历史上下文并组装多轮消息列表 (前插当前精确日期时间与发言人昵称，辅助模型把握时效与多人语境)
       const history = sessionManager.getMessages(sessionKey)
-      const messages = [...history, { role: 'user' as const, content: userQuery }]
+      const contextualUserQuery = formatContextualQuery(userQuery, senderNick, payload.conversationType === '2')
+      const messages = [...history, { role: 'user' as const, content: contextualUserQuery }]
 
       if (isDrawQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
@@ -187,8 +188,8 @@ async function handleDingTalkWebhook(
       console.log(
         `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
-      const generateResult = await jiraAgent.generate(messages as any)
-      let replyText = generateResult.text || '已完成处理，暂无文本回复。'
+      const generateResult = await jiraAgent.generate(messages as any, { maxSteps: 8 } as any)
+      let replyText = extractAgentReplyText(generateResult)
 
       // 检查是否有生成的钉钉图片资产
       const pendingImage = imageGenerator.popPendingImage()
@@ -204,7 +205,7 @@ async function handleDingTalkWebhook(
 
       // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
       const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
-      sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery });
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: contextualUserQuery });
       sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
 
       // 全自动静默记录问答到本地 Markdown 知识库

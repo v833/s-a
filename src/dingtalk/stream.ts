@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
 import { jiraAgent } from '../mastra/agents/index.js';
-import { sendDingTalkMessage } from './client.js';
+import { sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
 import { sendDingTalkImage } from './media.js';
@@ -161,11 +161,12 @@ export async function startDingTalkStreamClient() {
       else if (isAmapQuery) replyTitle = '高德地图服务回复';
       else if (isDrawQuery) replyTitle = 'AI 图像生成回复';
 
-      // 获取历史上下文并组装多轮消息列表
+      // 获取历史上下文并组装多轮消息列表 (前插当前精确日期时间与发言人昵称，辅助模型把握时效与多人语境)
       const history = sessionManager.getMessages(sessionKey);
+      const contextualUserQuery = formatContextualQuery(userQuery, senderNick, payload.conversationType === '2');
       const messages = [
         ...history,
-        { role: 'user' as const, content: userQuery },
+        { role: 'user' as const, content: contextualUserQuery },
       ];
 
       if (isDrawQuery && sessionWebhook) {
@@ -180,8 +181,8 @@ export async function startDingTalkStreamClient() {
 
 
       console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
-      const generateResult = await jiraAgent.generate(messages as any);
-      let replyText = generateResult.text || '已处理完成，暂无文本回复。';
+      const generateResult = await jiraAgent.generate(messages as any, { maxSteps: 8 } as any);
+      let replyText = extractAgentReplyText(generateResult);
 
 
 
@@ -199,7 +200,7 @@ export async function startDingTalkStreamClient() {
 
       // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
       const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
-      sessionManager.appendMessage(sessionKey, { role: 'user', content: userQuery });
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: contextualUserQuery });
       sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
 
       // 全自动静默记录问答到本地 Markdown 知识库
