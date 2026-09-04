@@ -25,7 +25,7 @@ async function main() {
 
 
   console.log(`- 默认模型名 : ${process.env.DEFAULT_MODEL_NAME || 'gpt-4o-mini'}`);
-  console.log(`- 采样温度   : ${process.env.DEFAULT_MODEL_TEMPERATURE || '0.8'}`);
+  console.log(`- 采样参数   : 温度 ${process.env.DEFAULT_MODEL_TEMPERATURE || '0.8'} | Top-p ${process.env.DEFAULT_MODEL_TOP_P || '0.9'} | 重复惩罚 ${process.env.DEFAULT_MODEL_REPETITION_PENALTY || '1.1'}`);
   console.log(`- 网关接口   : ${process.env.OPENAI_BASE_URL || '官方默认'}`);
   console.log('----------------------------------------------------\n');
 

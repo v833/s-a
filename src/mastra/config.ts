@@ -10,6 +10,39 @@ export interface ModelConfigOptions {
   provider?: 'openai' | 'deepseek' | 'google' | 'anthropic' | 'custom' | string
   modelName?: string
   temperature?: number
+  topP?: number
+  repetitionPenalty?: number
+}
+
+/**
+ * 创建针对 OpenAI 兼容网关 (如 Teamo/DeepSeek/vLLM) 的增强 Fetch 拦截器
+ * 确保 repetition_penalty 和 top_p 在下发给三方网关时 100% 完整透传
+ */
+function createEnhancedFetch(repetitionPenalty?: number, topP?: number) {
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (init && init.body && typeof init.body === 'string') {
+      try {
+        const bodyObj = JSON.parse(init.body)
+        if (bodyObj && typeof bodyObj === 'object') {
+          let modified = false
+          if (repetitionPenalty !== undefined && bodyObj.repetition_penalty === undefined) {
+            bodyObj.repetition_penalty = repetitionPenalty
+            modified = true
+          }
+          if (topP !== undefined && bodyObj.top_p === undefined) {
+            bodyObj.top_p = topP
+            modified = true
+          }
+          if (modified) {
+            init.body = JSON.stringify(bodyObj)
+          }
+        }
+      } catch {
+        // 忽略非 JSON 报文
+      }
+    }
+    return fetch(input, init)
+  }
 }
 
 /**
@@ -18,8 +51,10 @@ export interface ModelConfigOptions {
  */
 export function getModel(options: ModelConfigOptions = {}): any {
   const provider = options.provider || process.env.DEFAULT_MODEL_PROVIDER || 'openai'
-
   const defaultModelName = options.modelName || process.env.DEFAULT_MODEL_NAME || 'gpt-4o-mini'
+  const topP = options.topP ?? defaultTopP
+  const repetitionPenalty = options.repetitionPenalty ?? defaultRepetitionPenalty
+  const customFetch = createEnhancedFetch(repetitionPenalty, topP)
 
   switch (provider.toLowerCase()) {
     case 'openai': {
@@ -29,7 +64,8 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const openaiProvider = createOpenAI({
         apiKey,
         ...(baseURL ? { baseURL } : {}),
-        compatibility: isCustomBase ? 'compatible' : 'strict'
+        compatibility: isCustomBase ? 'compatible' : 'strict',
+        fetch: customFetch
       } as any)
       return isCustomBase ? openaiProvider.chat(defaultModelName) : openaiProvider(defaultModelName)
     }
@@ -41,7 +77,8 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const deepseekProvider = createOpenAI({
         apiKey,
         baseURL,
-        compatibility: 'compatible'
+        compatibility: 'compatible',
+        fetch: customFetch
       } as any)
       return deepseekProvider.chat(modelName)
     }
@@ -71,7 +108,8 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const customProvider = createOpenAI({
         apiKey,
         baseURL,
-        compatibility: 'compatible'
+        compatibility: 'compatible',
+        fetch: customFetch
       } as any)
       return customProvider.chat(modelName)
     }
@@ -83,7 +121,8 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const openaiProvider = createOpenAI({
         apiKey,
         ...(baseURL ? { baseURL } : {}),
-        compatibility: isCustomBase ? 'compatible' : 'strict'
+        compatibility: isCustomBase ? 'compatible' : 'strict',
+        fetch: customFetch
       } as any)
       return isCustomBase ? openaiProvider.chat(defaultModelName) : openaiProvider(defaultModelName)
     }
@@ -91,13 +130,34 @@ export function getModel(options: ModelConfigOptions = {}): any {
 }
 
 /**
- * 默认模型采样温度 (默认 0.8)
+ * 默认模型采样参数
  */
 export const defaultTemperature: number = process.env.DEFAULT_MODEL_TEMPERATURE
   ? parseFloat(process.env.DEFAULT_MODEL_TEMPERATURE)
   : 0.8
 
+export const defaultTopP: number = process.env.DEFAULT_MODEL_TOP_P
+  ? parseFloat(process.env.DEFAULT_MODEL_TOP_P)
+  : 0.9
+
+export const defaultRepetitionPenalty: number = process.env.DEFAULT_MODEL_REPETITION_PENALTY
+  ? parseFloat(process.env.DEFAULT_MODEL_REPETITION_PENALTY)
+  : 1.1
+
+// 映射为 OpenAI 官方标准参数 (frequency_penalty / presence_penalty: 1.1 对应 0.1)
+export const defaultFrequencyPenalty: number = defaultRepetitionPenalty > 1.0
+  ? Number((defaultRepetitionPenalty - 1.0).toFixed(2))
+  : 0.0
+
+export const defaultPresencePenalty: number = defaultRepetitionPenalty > 1.0
+  ? Number((defaultRepetitionPenalty - 1.0).toFixed(2))
+  : 0.0
+
 /**
  * 默认导出的模型实例
  */
-export const defaultModel: any = getModel({ temperature: defaultTemperature })
+export const defaultModel: any = getModel({
+  temperature: defaultTemperature,
+  topP: defaultTopP,
+  repetitionPenalty: defaultRepetitionPenalty,
+})

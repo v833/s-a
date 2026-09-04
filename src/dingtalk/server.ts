@@ -1,7 +1,13 @@
 import http from 'node:http'
 import dotenv from 'dotenv'
 import { jiraAgent } from '../mastra/agents/index.js'
-import { defaultTemperature } from '../mastra/config.js'
+import {
+  defaultTemperature,
+  defaultTopP,
+  defaultRepetitionPenalty,
+  defaultFrequencyPenalty,
+  defaultPresencePenalty,
+} from '../mastra/config.js'
 import { verifyDingTalkSignature, sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
@@ -187,12 +193,18 @@ async function handleDingTalkWebhook(
       }
 
       console.log(
-        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样温度: ${defaultTemperature}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
+        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
       const generateResult = await jiraAgent.generate(messages as any, {
         maxSteps: 8,
         temperature: defaultTemperature,
-        modelSettings: { temperature: defaultTemperature },
+        topP: defaultTopP,
+        modelSettings: {
+          temperature: defaultTemperature,
+          topP: defaultTopP,
+          frequencyPenalty: defaultFrequencyPenalty,
+          presencePenalty: defaultPresencePenalty,
+        },
       } as any)
       let replyText = extractAgentReplyText(generateResult)
 

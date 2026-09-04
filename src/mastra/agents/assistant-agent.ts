@@ -1,5 +1,11 @@
 import { Agent } from '@mastra/core/agent';
-import { defaultModel, defaultTemperature } from '../config.js';
+import {
+  defaultModel,
+  defaultTemperature,
+  defaultTopP,
+  defaultFrequencyPenalty,
+  defaultPresencePenalty,
+} from '../config.js';
 import {
   jiraGetIssueTool,
   jiraSearchIssuesTool,
@@ -108,11 +114,19 @@ Jira 功能是你内置的专职研发子模块。
   model: defaultModel,
   defaultOptions: {
     maxSteps: 8,
-    modelSettings: { temperature: defaultTemperature },
+    modelSettings: {
+      temperature: defaultTemperature,
+      topP: defaultTopP,
+      frequencyPenalty: defaultFrequencyPenalty,
+      presencePenalty: defaultPresencePenalty,
+    },
   } as any,
   defaultGenerateOptionsLegacy: {
     maxSteps: 8,
     temperature: defaultTemperature,
+    topP: defaultTopP,
+    frequencyPenalty: defaultFrequencyPenalty,
+    presencePenalty: defaultPresencePenalty,
   } as any,
 
   tools: {
