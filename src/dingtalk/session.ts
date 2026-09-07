@@ -72,6 +72,19 @@ export class SessionManager {
     }
   }
 
+  private saveTimer: NodeJS.Timeout | null = null;
+
+  /**
+   * 异步防抖将当前有效会话持久化到磁盘 (避免高并发写文件竞争与性能拖累)
+   */
+  private scheduleSaveToDisk(): void {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.saveToDisk();
+    }, 500);
+  }
+
   /**
    * 将当前有效会话持久化到磁盘
    */
@@ -98,16 +111,16 @@ export class SessionManager {
 
   /**
    * 根据钉钉回调 Payload 提取精准的 Session Key
-   * - 群聊 (conversationType === '2'): group:${conversationId}，群内共享会话记忆，支持多人追问
+   * - 群聊 (conversationType === '2'): group:${conversationId}:${senderStaffId}，群内按用户精准隔离，保证多人并发提问互不串扰
    * - 单聊 (conversationType === '1'): user:${senderStaffId || senderId}，按用户独立隔离
    */
   public getSessionKey(payload: DingTalkCallbackPayload): string {
+    const uid = payload.senderStaffId || payload.senderId || payload.conversationId || 'anonymous-user';
     if (payload.conversationType === '2') {
       const cid = payload.conversationId || 'default-group';
-      return `group:${cid}`;
+      return `group:${cid}:${uid}`;
     }
 
-    const uid = payload.senderStaffId || payload.senderId || payload.conversationId || 'anonymous-user';
     return `user:${uid}`;
   }
 
@@ -165,7 +178,7 @@ export class SessionManager {
       record.messages = record.messages.slice(-this.maxMessagesPerSession);
     }
 
-    this.saveToDisk();
+    this.scheduleSaveToDisk();
   }
 
   /**
@@ -173,7 +186,7 @@ export class SessionManager {
    */
   public clearSession(sessionKey: string): boolean {
     const res = this.sessions.delete(sessionKey);
-    this.saveToDisk();
+    this.scheduleSaveToDisk();
     return res;
   }
 
@@ -190,7 +203,7 @@ export class SessionManager {
       }
     }
     if (changed) {
-      this.saveToDisk();
+      this.scheduleSaveToDisk();
     }
   }
 }

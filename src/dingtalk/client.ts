@@ -60,6 +60,7 @@ export async function sendDingTalkMessage(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(message),
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {

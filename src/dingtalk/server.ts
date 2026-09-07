@@ -260,8 +260,8 @@ async function handleDingTalkWebhook(
       } as any)
       let replyText = extractAgentReplyText(generateResult)
 
-      // 检查是否有生成的钉钉图片资产
-      const pendingImage = imageGenerator.popPendingImage()
+      // 检查是否有生成的钉钉图片资产 (仅限生图意图消费，防并发误吞其他用户的图片资产)
+      const pendingImage = isDrawQuery ? imageGenerator.popPendingImage() : undefined
       const picUrlMatch = replyText.match(/<!--\s*DINGTALK_IMAGE_PIC_URL:\s*([^\s>]+)\s*-->/)
       const targetPicUrl = pendingImage?.publicUrl || (picUrlMatch ? picUrlMatch[1] : undefined)
       const mediaMatch = replyText.match(/<!--\s*DINGTALK_IMAGE_MEDIA_ID:\s*([^\s>]+)\s*-->/)
@@ -363,24 +363,27 @@ async function handleDingTalkWebhook(
     }
   }
 
-  // 启动异步处理
-  const taskPromise = asyncProcess()
+  // 启动后台异步处理任务
+  const taskPromise = asyncProcess().catch((err) => {
+    console.error('❌ [DingTalk] 异步处理未捕获异常:', err);
+  });
 
-  // 超时控制器: 3.8s 后如果未完成，先返回 200 OK 并等待后续异步通过 sessionWebhook 补充发送
-  setTimeout(() => {
-    if (!isResponded) {
-      isResponded = true
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(
-        JSON.stringify({
-          msgtype: 'empty'
-        })
-      )
-      console.log(`⏳ [DingTalk] 响应耗时超过 3.8s，已切入 sessionWebhook 异步推送模式`)
-    }
-  }, 3800)
-
-  await taskPromise.catch(() => {})
+  // 等待快速响应 (最多等待 3.5s)，若大模型在 3.5s 内返回则直接 HTTP 同步回复；
+  // 若耗时超过 3.5s 则立即向钉钉返回 HTTP empty 释放连接，大模型在后台继续执行并通过 sessionWebhook 异步推送
+  await Promise.race([
+    taskPromise,
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        if (!isResponded) {
+          isResponded = true;
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ msgtype: 'empty' }));
+          console.log(`⏳ [DingTalk] 响应耗时超过 3.5s，已向 HTTP 回复 empty，切入 sessionWebhook 后台异步推送模式`);
+        }
+        resolve();
+      }, 3500);
+    }),
+  ]);
 }
 
 /**
