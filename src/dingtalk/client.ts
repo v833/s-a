@@ -131,7 +131,7 @@ export function formatContextualQuery(userQuery: string, senderNick?: string, is
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-  if (isGroup && senderNick) {
+  if (senderNick) {
     return `[${dateStr}] [${senderNick}]: ${userQuery}`;
   }
   return `[${dateStr}]: ${userQuery}`;
