@@ -19,6 +19,7 @@ async function main() {
   console.log(`               3) 高德地图 MCP (支持 /amap 指令、天气、地点搜索、路线规划)`);
   console.log(`               4) 本地 Markdown 知识库 (自动沉淀问答至 data/knowledge/，支持 /kb 指令与工具检索)`);
   console.log(`               5) AI 图像生成与钉钉展示 (支持 /draw 指令、本地归档与钉钉媒体库大图直推)`);
+  console.log(`               6) V2EX 开发者社区 (支持 /v2ex 指令、热帖浏览、节点探索与回帖深度查看)`);
   console.log(`- 模型提供商 : ${process.env.DEFAULT_MODEL_PROVIDER || 'openai'}`);
 
 

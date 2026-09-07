@@ -27,15 +27,12 @@ export const generateImageTool = createTool({
         `- **本地归档路径**: \`${result.relativeLink}\``,
       ];
 
-      if (result.publicUrl) {
+      const displayUrl = result.publicUrl || result.mediaId;
+      if (displayUrl) {
         lines.push('');
-        lines.push(`![${prompt}](${result.publicUrl})`);
+        lines.push(`![${prompt}](${displayUrl})`);
         lines.push('');
-        lines.push(`<!-- DINGTALK_IMAGE_PIC_URL:${result.publicUrl} -->`);
       }
-
-      lines.push(`<!-- DINGTALK_IMAGE_MEDIA_ID:${result.mediaId} -->`);
-      lines.push('已为您在钉钉会话中生成并投放展示大图。');
 
       return lines.join('\n');
     } catch (err: any) {
@@ -71,15 +68,12 @@ export const imageToImageTool = createTool({
         `- **本地归档路径**: \`${result.relativeLink}\``,
       ];
 
-      if (result.publicUrl) {
+      const displayUrl = result.publicUrl || result.mediaId;
+      if (displayUrl) {
         lines.push('');
-        lines.push(`![${prompt}](${result.publicUrl})`);
+        lines.push(`![${prompt}](${displayUrl})`);
         lines.push('');
-        lines.push(`<!-- DINGTALK_IMAGE_PIC_URL:${result.publicUrl} -->`);
       }
-
-      lines.push(`<!-- DINGTALK_IMAGE_MEDIA_ID:${result.mediaId} -->`);
-      lines.push('已为您在钉钉会话中生成并投放展示大图。');
 
       return lines.join('\n');
     } catch (err: any) {

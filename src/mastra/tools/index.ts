@@ -26,6 +26,15 @@ import {
   imageTools,
   imageGenerator,
 } from '../image/index.js';
+import {
+  v2exHotTopicsTool,
+  v2exLatestTopicsTool,
+  v2exNodeTopicsTool,
+  v2exTopicDetailsTool,
+  v2exTokenInfoTool,
+  v2exTools,
+  v2exClient,
+} from '../v2ex/index.js';
 
 export {
   jiraGetIssueTool,
@@ -49,6 +58,13 @@ export {
   imageToImageTool,
   imageTools,
   imageGenerator,
+  v2exHotTopicsTool,
+  v2exLatestTopicsTool,
+  v2exNodeTopicsTool,
+  v2exTopicDetailsTool,
+  v2exTokenInfoTool,
+  v2exTools,
+  v2exClient,
 };
 
 export const tools = {
@@ -65,7 +81,9 @@ export const tools = {
   knowledgeRecordTool,
   generateImageTool,
   imageToImageTool,
+  v2exHotTopicsTool,
+  v2exLatestTopicsTool,
+  v2exNodeTopicsTool,
+  v2exTopicDetailsTool,
+  v2exTokenInfoTool,
 };
-
-
-

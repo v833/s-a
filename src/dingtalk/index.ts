@@ -30,5 +30,6 @@ export * from './streaming.js';
 export * from './types.js';
 export * from './session.js';
 export * from './media.js';
+export * from './vision.js';
 
 

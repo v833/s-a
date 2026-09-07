@@ -10,7 +10,8 @@
     "build": "tsc",
     "push": "tsx src/dingtalk/send.ts",
     "bot:stream": "tsx src/dingtalk/stream.ts",
-    "bot:webhook": "tsx src/dingtalk/server.ts"
+    "bot:webhook": "tsx src/dingtalk/server.ts",
+    "test:vision": "tsx scripts/test-vision.ts"
   },
   "keywords": [
     "mastra",

@@ -62,6 +62,7 @@ export async function sendInitialStreamingCard(options: {
   outTrackId: string
   senderStaffId?: string
   initialTitle?: string
+  isGroup?: boolean
 }): Promise<boolean> {
   if (!CARD_TEMPLATE_ID) {
     return false
@@ -69,29 +70,45 @@ export async function sendInitialStreamingCard(options: {
 
   try {
     const accessToken = await getDingTalkAccessToken()
-    const payload = {
+    const isGroup = options.isGroup !== false
+    // ⚠️ 当前模板 6402ac7e-... 的必填变量为 content/markdown/msg（实测确认），
+    // 勿改为官方教程的 finalContent —— 模板无此变量会报 MissingcardData (HTTP 400)
+    const cardParamMap = {
+      title: options.initialTitle || 'Jira AI 助手',
+      content: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
+      markdown: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
+      msg: '🤖 正在连接 Jira 系统并检索数据，请稍候...'
+      // ⚠️ 勿加 sys_lastMessageI18n：其值为 JSON 字符串，createAndDeliver 会报
+      // RequestParameterMalformed / MissingcardData 导致投放失败（钉钉对该字段值校验严格）
+    }
+
+    // 钉钉官方推荐的「创建并投放卡片实例」接口 (取代已弃用的 robot/interactiveCards/send)
+    // 参考: open.dingtalk.com/document/orgapp/create-and-deliver-cards
+    const payload: Record<string, any> = {
       cardTemplateId: CARD_TEMPLATE_ID,
-      openConversationId: options.openConversationId,
-      conversationType: 1, // 1: 群聊, 0: 单聊
       outTrackId: options.outTrackId,
-      robotCode: CLIENT_ID,
-      cardData: {
-        cardParamMap: {
-          title: options.initialTitle || 'Jira AI 助手',
-          content: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
-          markdown: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
-          msg: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
-          sys_lastMessageI18n: JSON.stringify({ zh_CN: options.initialTitle || 'Jira AI 助手回复' })
-        }
-      },
-      userIdType: 1
+      callbackType: 'STREAM', // 必须为 STREAM，卡片才支持后续流式增量更新
+      cardData: { cardParamMap },
+      imGroupOpenSpaceModel: { supportForward: true },
+      imRobotOpenSpaceModel: { supportForward: true }
+    }
+
+    if (isGroup) {
+      payload.openSpaceId = `dtv1.card//IM_GROUP.${options.openConversationId}`
+      payload.imGroupOpenDeliverModel = { robotCode: CLIENT_ID }
+    } else if (options.senderStaffId) {
+      payload.openSpaceId = `dtv1.card//IM_ROBOT.${options.senderStaffId}`
+      payload.imRobotOpenDeliverModel = { spaceType: 'IM_ROBOT' }
+    } else {
+      console.warn('⚠️ [流式卡片] 单聊场景缺少 senderStaffId，无法投放 AI 卡片')
+      return false
     }
 
     console.log(
-      `📡 [流式卡片] 正在向群聊投放初始 AI 卡片 (outTrackId: ${options.outTrackId}, template: ${CARD_TEMPLATE_ID})...`
+      `📡 [流式卡片] 正在${isGroup ? '向群聊' : '向单聊'}投放初始 AI 卡片 (outTrackId: ${options.outTrackId}, template: ${CARD_TEMPLATE_ID})...`
     )
 
-    const res = await fetch('https://api.dingtalk.com/v1.0/im/v1.0/robot/interactiveCards/send', {
+    const res = await fetch('https://api.dingtalk.com/v1.0/card/instances/createAndDeliver', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -101,9 +118,9 @@ export async function sendInitialStreamingCard(options: {
       signal: AbortSignal.timeout(6000)
     })
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '')
-      console.warn(`⚠️ [流式卡片] 初始卡片投放接口返回 HTTP ${res.status}: ${errBody}`)
+    const resBody = await res.json().catch(() => ({}))
+    if (!res.ok || resBody?.success === false) {
+      console.warn(`⚠️ [流式卡片] 初始卡片投放失败 (HTTP ${res.status}): ${JSON.stringify(resBody)}`)
       console.warn(
         '💡 提示: 请确认开放平台应用已开通【Card.Instance.Write】与【Card.Streaming.Write】权限。'
       )
@@ -140,7 +157,7 @@ export async function updateStreamingCardChunk(options: {
       body: JSON.stringify({
         outTrackId: options.outTrackId,
         guid: `chunk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        key: options.key || 'content',
+        key: options.key || 'content', // 与当前模板的 content 变量对应
         content: options.content,
         isFinalize: Boolean(options.isFinalize),
         isFull: true
@@ -173,60 +190,29 @@ export async function renderDingTalkStreamingResponse(options: {
   const conversationId = payload.conversationId || (payload as any).openConversationId || ''
   const outTrackId = `track-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
-  // 0. 检查是否为拟人化多消息拆分协议 (---SPLIT---)
-  if (fullText.includes('---SPLIT---') && sessionWebhook) {
-    const parts = fullText
-      .split(/---SPLIT---/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 4); // 单次最多拆分为 4 条，防刷屏防限流
-
-    if (parts.length > 1) {
-      console.log(`💬 [多消息连发] 检测到拟人化分条协议，即将顺序弹出 ${parts.length} 条独立消息气泡...`);
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        const atText = i === 0 && senderStaffId ? `@${senderStaffId} ` : '';
-
-        await sendDingTalkMessage(sessionWebhook, {
-          msgtype: 'markdown',
-          markdown: {
-            title: title || '助手回复',
-            text: `${atText}${part}`,
-          },
-          at: i === 0 && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
-        });
-
-        // 间隔 500ms 模拟真人发送节奏并保障钉钉客户端顺序一致
-        if (i < parts.length - 1) {
-          await new Promise((r) => setTimeout(r, 500));
-        }
-      }
-      console.log(`🏁 [多消息连发] 全部 ${parts.length} 条独立消息气泡已成功交付！`);
-      return;
-    }
-  }
-
-  // 1. 检查并尝试使用钉钉官方 AI 互动卡片流式输出
-
+  // 0. 优先尝试投放钉钉官方 AI 互动卡片 (AI 流式卡片优先于拟人化分条协议)
   let hasCard = false
   if (CARD_TEMPLATE_ID && conversationId) {
     hasCard = await sendInitialStreamingCard({
       openConversationId: conversationId,
       outTrackId,
       senderStaffId,
-      initialTitle: title
+      initialTitle: title,
+      isGroup: payload.conversationType === '2'
     })
   }
 
-  // 2. 原生 AI 互动卡片流式打字机渲染
+  // 1. 原生 AI 互动卡片流式打字机渲染 (卡片可用时优先)
   if (hasCard) {
+    // 清理拟人化分条标记，避免 `---SPLIT---` 字面量出现在卡片正文
+    const cardText = fullText.replace(/---SPLIT---/g, '\n\n')
     const chunkSize = 20 // 每次输出字符量
     let currentLength = 0
 
-    while (currentLength < fullText.length) {
-      currentLength = Math.min(currentLength + chunkSize, fullText.length)
-      const isFinal = currentLength >= fullText.length
-      const sliceText = fullText.slice(0, currentLength)
+    while (currentLength < cardText.length) {
+      currentLength = Math.min(currentLength + chunkSize, cardText.length)
+      const isFinal = currentLength >= cardText.length
+      const sliceText = cardText.slice(0, currentLength)
 
       await updateStreamingCardChunk({
         outTrackId,
@@ -242,16 +228,52 @@ export async function renderDingTalkStreamingResponse(options: {
     return
   }
 
+  // 2. 降级: 拟人化多消息拆分协议 (---SPLIT---)，仅在 AI 卡片不可用时生效
+  if (fullText.includes('---SPLIT---') && sessionWebhook) {
+    const parts = fullText
+      .split(/---SPLIT---/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 4); // 单次最多拆分为 4 条，防刷屏防限流
+
+    if (parts.length > 1) {
+      console.log(`💬 [多消息连发] 检测到拟人化分条协议，即将顺序弹出 ${parts.length} 条独立消息气泡...`);
+      const isGroup = payload.conversationType === '2';
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        // 私聊场景无需 @ 用户；仅群聊首条消息 @ 发言人以提醒
+        const atText = i === 0 && isGroup && senderStaffId ? `@${senderStaffId} ` : '';
+
+        await sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: title || '助手回复',
+            text: `${atText}${part}`,
+          },
+          at: i === 0 && isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
+        });
+
+        // 间隔 500ms 模拟真人发送节奏并保障钉钉客户端顺序一致
+        if (i < parts.length - 1) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+      console.log(`🏁 [多消息连发] 全部 ${parts.length} 条独立消息气泡已成功交付！`);
+      return;
+    }
+  }
+
   // 3. 降级模式: SessionWebhook 回复 Markdown 卡片
   if (sessionWebhook) {
-    const atText = senderStaffId ? `@${senderStaffId} ` : ''
+    const isGroup = payload.conversationType === '2';
+    const atText = isGroup && senderStaffId ? `@${senderStaffId} ` : '';
     await sendDingTalkMessage(sessionWebhook, {
       msgtype: 'markdown',
       markdown: {
         title,
         text: `### 📋 ${title}\n\n${atText}${fullText}\n\n---\n*Powered by Mastra AI*`
       },
-      at: senderStaffId ? { atUserIds: [senderStaffId] } : undefined
+      at: isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined
     })
     console.log('✅ [流式渲染] Markdown 消息已成功交付。')
   }

@@ -5,6 +5,7 @@ dist
 *.log
 .DS_Store
 Thumbs.db
+data
 
 # 本地生图产物与运行时会话缓存
 data/images/*

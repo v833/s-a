@@ -46,6 +46,25 @@ export class ImageGenerator {
   }
 
   /**
+   * 注册用户上传或钉钉接收到的参考图片（供后续图生图自动引用）
+   */
+  public registerUploadedImage(options: {
+    localPath: string;
+    fileName: string;
+    prompt?: string;
+    mediaId?: string;
+  }): void {
+    this.lastGeneratedImage = {
+      mediaId: options.mediaId || '',
+      localPath: options.localPath,
+      relativeLink: path.relative(process.cwd(), options.localPath).replace(/\\/g, '/'),
+      prompt: options.prompt || '用户上传/发送的参考图片',
+      fileName: options.fileName,
+      sourceType: 'image-to-image',
+    };
+  }
+
+  /**
    * 弹出最新生成的待推送钉钉图片
    */
   public popPendingImage(): GeneratedImageResult | undefined {
@@ -100,7 +119,45 @@ export class ImageGenerator {
   }
 
   /**
-   * 核心单次 API 请求 (文生图)
+   * 获取按优先级排序的可用图像生成网关通道列表
+   */
+  private getImageChannels(): Array<{ name: string; baseUrl: string; apiKey: string }> {
+    const channels: Array<{ name: string; baseUrl: string; apiKey: string }> = [];
+    const seenUrls = new Set<string>();
+
+    const addChannel = (name: string, url?: string, key?: string) => {
+      if (!url || !key) return;
+      const clean = url.replace(/\/+$/, '');
+      if (seenUrls.has(clean)) return;
+      seenUrls.add(clean);
+      channels.push({ name, baseUrl: clean, apiKey: key });
+    };
+
+    // 1. 优先使用当前配置的首选生图网关 (IMAGE_API_BASE_URL)
+    addChannel('首选生图网关', process.env.IMAGE_API_BASE_URL, process.env.IMAGE_API_KEY);
+
+    // 2. 自动补充主模型网关 (如 TeamoRouter，支持 /images/generations 与 /images/edits)
+    addChannel('OpenAI主通道备选网关', process.env.OPENAI_BASE_URL, process.env.OPENAI_API_KEY);
+
+    // 3. 补充备用通道 (如 Rolldek)
+    addChannel('Rolldek备用网关', process.env.IMAGE_FALLBACK_API_BASE_URL, process.env.IMAGE_FALLBACK_API_KEY);
+
+    return channels;
+  }
+
+  /**
+   * 获取生图与图生图单次请求超时阈值 (默认 180000ms / 3分钟，可通过 IMAGE_API_TIMEOUT_MS 动态调节)
+   */
+  private getImageTimeoutMs(): number {
+    const envVal = process.env.IMAGE_API_TIMEOUT_MS;
+    if (envVal && !isNaN(Number(envVal))) {
+      return Math.max(10000, Number(envVal));
+    }
+    return 180000; // 默认 180 秒 (3分钟)
+  }
+
+  /**
+   * 核心单次 API 请求 (文生图 /images/generations)
    */
   private async requestGenerationsApi(
     baseUrl: string,
@@ -110,7 +167,8 @@ export class ImageGenerator {
     size: string
   ): Promise<any> {
     const cleanUrl = baseUrl.replace(/\/+$/, '');
-    console.log(`🎨 [ImageGen] 正在调用 [${cleanUrl}] 文生图模型 [${model}]，提示词: "${prompt.slice(0, 45)}..."`);
+    const timeoutMs = this.getImageTimeoutMs();
+    console.log(`🎨 [ImageGen] 正在调用 [${cleanUrl}] 文生图模型 [${model}]，提示词: "${prompt.slice(0, 45)}..." (超时设置: ${Math.round(timeoutMs / 1000)}s)`);
 
     const res = await fetch(`${cleanUrl}/images/generations`, {
       method: 'POST',
@@ -124,7 +182,7 @@ export class ImageGenerator {
         size,
         n: 1,
       }),
-      signal: AbortSignal.timeout(120000), // 120 秒超时
+      signal: AbortSignal.timeout(timeoutMs), // 动态扩展超时时间
     });
 
     if (!res.ok) {
@@ -153,7 +211,8 @@ export class ImageGenerator {
     size: string
   ): Promise<any> {
     const cleanUrl = baseUrl.replace(/\/+$/, '');
-    console.log(`🖼️ [ImageToImage] 正在调用 [${cleanUrl}] 图生图 [${model}]，参考图: ${fileName} (${(imageBuffer.length / 1024).toFixed(1)} KB)`);
+    const timeoutMs = this.getImageTimeoutMs();
+    console.log(`🖼️ [ImageToImage] 正在调用 [${cleanUrl}] 图生图 [${model}]，参考图: ${fileName} (${(imageBuffer.length / 1024).toFixed(1)} KB) (超时设置: ${Math.round(timeoutMs / 1000)}s)`);
 
     const form = new FormData();
     const blob = new Blob([new Uint8Array(imageBuffer)], { type: 'image/png' });
@@ -168,7 +227,7 @@ export class ImageGenerator {
         'Authorization': `Bearer ${apiKey}`,
       },
       body: form,
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(timeoutMs), // 动态扩展超时时间
     });
 
     if (!res.ok) {
@@ -185,70 +244,78 @@ export class ImageGenerator {
   }
 
   /**
-   * 1. 文生图 (Text to Image)
+   * 1. 文生图 (Text to Image) - 多通道自动容灾
    */
   public async generateAndUpload(prompt: string, options?: { size?: string }): Promise<GeneratedImageResult> {
-    const primaryUrl = process.env.IMAGE_API_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-    const primaryKey = process.env.IMAGE_API_KEY || process.env.OPENAI_API_KEY || '';
-    const fallbackUrl = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-    const fallbackKey = process.env.OPENAI_API_KEY || '';
+    const channels = this.getImageChannels();
+    if (channels.length === 0) {
+      throw new Error('未配置任何可用生图 API Key，无法调用 AI 图像生成服务');
+    }
+
     const model = process.env.IMAGE_MODEL_NAME || 'gpt-image-2';
     const size = options?.size || '1024x1024';
 
-    if (!primaryKey && !fallbackKey) {
-      throw new Error('未配置生图 API Key，无法调用 AI 图像生成服务');
+    let item: any = null;
+    let lastError: any = null;
+
+    for (let i = 0; i < channels.length; i++) {
+      const channel = channels[i];
+      try {
+        item = await this.requestGenerationsApi(channel.baseUrl, channel.apiKey, model, prompt, size);
+        break;
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`⚠️ [ImageGen] 通道 [${channel.name} | ${channel.baseUrl}] 异常: ${err?.message || err}`);
+        if (i < channels.length - 1) {
+          console.log(`🔄 [ImageGen] 正在自动切换至下一个通道 [${channels[i + 1].name} | ${channels[i + 1].baseUrl}] 重试...`);
+        }
+      }
     }
 
-    let item: any = null;
-
-    try {
-      item = await this.requestGenerationsApi(primaryUrl, primaryKey, model, prompt, size);
-    } catch (err: any) {
-      console.warn(`⚠️ [ImageGen] 首选生图通道 [${primaryUrl}] 异常: ${err?.message || err}`);
-      if (fallbackKey && fallbackUrl && fallbackUrl !== primaryUrl) {
-        console.log(`🔄 [ImageGen] 正在自动切换至备选网关通道 [${fallbackUrl}] 进行生图重试...`);
-        item = await this.requestGenerationsApi(fallbackUrl, fallbackKey, model, prompt, size);
-      } else {
-        throw err;
-      }
+    if (!item) {
+      throw lastError || new Error('所有生图网关通道均尝试失败');
     }
 
     return await this.saveAndRecordImage(item, prompt, 'text-to-image');
   }
 
   /**
-   * 2. 图生图 (Image to Image / Image Edits)
+   * 2. 图生图 (Image to Image / Image Edits) - 多通道自动容灾
    */
   public async generateImageToImage(
     prompt: string,
     options?: { imageSource?: string | Buffer; size?: string }
   ): Promise<GeneratedImageResult> {
-    const primaryUrl = process.env.IMAGE_API_BASE_URL || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-    const primaryKey = process.env.IMAGE_API_KEY || process.env.OPENAI_API_KEY || '';
-    const fallbackUrl = process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
-    const fallbackKey = process.env.OPENAI_API_KEY || '';
+    const channels = this.getImageChannels();
+    if (channels.length === 0) {
+      throw new Error('未配置任何可用生图 API Key，无法调用 AI 图像生成服务');
+    }
+
     const model = process.env.IMAGE_MODEL_NAME || 'gpt-image-2';
     const size = options?.size || '1024x1024';
-
-    if (!primaryKey && !fallbackKey) {
-      throw new Error('未配置生图 API Key，无法调用 AI 图像生成服务');
-    }
 
     // 解析输入图片
     const { buffer, fileName } = await this.resolveImageBuffer(options?.imageSource);
 
     let item: any = null;
+    let lastError: any = null;
 
-    try {
-      item = await this.requestEditsApi(primaryUrl, primaryKey, model, prompt, buffer, fileName, size);
-    } catch (err: any) {
-      console.warn(`⚠️ [ImageToImage] 首选图生图通道 [${primaryUrl}] 异常: ${err?.message || err}`);
-      if (fallbackKey && fallbackUrl && fallbackUrl !== primaryUrl) {
-        console.log(`🔄 [ImageToImage] 正在自动切换至备选网关通道 [${fallbackUrl}] 重试...`);
-        item = await this.requestEditsApi(fallbackUrl, fallbackKey, model, prompt, buffer, fileName, size);
-      } else {
-        throw err;
+    for (let i = 0; i < channels.length; i++) {
+      const channel = channels[i];
+      try {
+        item = await this.requestEditsApi(channel.baseUrl, channel.apiKey, model, prompt, buffer, fileName, size);
+        break;
+      } catch (err: any) {
+        lastError = err;
+        console.warn(`⚠️ [ImageToImage] 通道 [${channel.name} | ${channel.baseUrl}] 异常: ${err?.message || err}`);
+        if (i < channels.length - 1) {
+          console.log(`🔄 [ImageToImage] 正在自动切换至下一个通道 [${channels[i + 1].name} | ${channels[i + 1].baseUrl}] 重试...`);
+        }
       }
+    }
+
+    if (!item) {
+      throw lastError || new Error('所有图生图通道均尝试失败');
     }
 
     return await this.saveAndRecordImage(item, prompt, 'image-to-image');

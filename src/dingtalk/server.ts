@@ -13,6 +13,7 @@ import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
 import { knowledgeManager } from '../mastra/knowledge/index.js'
 import { imageGenerator } from '../mastra/image/index.js'
+import { extractDingTalkImagesAndQuery } from './vision.js'
 import type { DingTalkCallbackPayload, DingTalkMarkdownMessage } from './types.js'
 
 dotenv.config()
@@ -75,22 +76,42 @@ async function handleDingTalkWebhook(
     return
   }
 
-  const userQuery = payload.text?.content?.trim() || ''
+  // 解析用户提问与可能包含的图片资产 (多模态视觉)
+  const { userQuery, images } = await extractDingTalkImagesAndQuery(payload)
   const senderNick = payload.senderNick || '用户'
   const senderStaffId = payload.senderStaffId || payload.senderId
   const sessionWebhook = payload.sessionWebhook
 
-  console.log(`\n📩 [DingTalk] 收到来自【${senderNick}】的消息: "${userQuery}"`)
+  console.log(`\n📩 [DingTalk] 收到来自【${senderNick}】的消息: "${userQuery}" (图片附件数: ${images.length})`)
 
-  if (!userQuery) {
+  if (!userQuery && images.length === 0) {
     const emptyReply = buildMarkdownResponse(
       '企业助手提示',
-      '你好！我是企业智能问答助手。\n\n- 💡 **技术与业务问答**：支持日常技术探讨、编程协助与联网搜索。\n- 📌 **Jira 研发管理**：直接提及工单号（如 CAD3D-12169），或输入 `/jira` 快速激活。\n- 🗺️ **高德地图出行**：支持天气查询、周边地点检索、两地路线规划（可输入 `/amap` 或直接询问天气/路线）。\n- 🔄 **多轮对话记忆**：默认支持上下文多轮追问；输入 `/clear` 或 `/reset` 可清空当前会话记忆。\n- 📚 **本地问答知识库**：问答全自动沉淀在本地 Markdown 文件中；输入 `/kb` 查看概览，输入 `/kb 关键词` 可直接检索历史记录。\n- 🎨 **AI 绘图与图生图**：支持输入 `/draw 描述` 或让助手画图；支持连续图生图（如“把上一张图改成赛博朋克风”），生成后自动在会话中渲染展示大图。',
+      '你好！我是企业智能问答助手。\n\n- 💡 **技术与业务问答**：支持日常技术探讨、编程协助与联网搜索。\n- 🖼️ **多模态图像识别**：直接发送截图、报错日志图或架构图，我能精准识别并进行代码排查与分析。\n- 📌 **Jira 研发管理**：直接提及工单号（如 CAD3D-12169），或输入 `/jira` 快速激活。\n- 🗺️ **高德地图出行**：支持天气查询、周边地点检索、两地路线规划（可输入 `/amap` 或直接询问天气/路线）。\n- 🔄 **多轮对话记忆**：默认支持上下文多轮追问；输入 `/clear` 或 `/reset` 可清空当前会话记忆。\n- 📚 **本地问答知识库**：问答全自动沉淀在本地 Markdown 文件中；输入 `/kb` 查看概览，输入 `/kb 关键词` 可直接检索历史记录。\n- 🎨 **AI 绘图与图生图**：支持输入 `/draw 描述` 或让助手画图；支持连续图生图（如“把上一张图改成赛博朋克风”），生成后自动在会话中渲染展示大图。',
       senderStaffId
     )
 
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(emptyReply))
+    return
+  }
+
+  // 若用户发送了图片但因钉钉网关异常未能下载成功，给出明确友好的排查与兜底引导
+  const hasIncomingImage =
+    payload.msgtype === 'picture' ||
+    Boolean((payload.content as any)?.downloadCode) ||
+    Boolean((payload.content as any)?.pictureDownloadCode) ||
+    Boolean(payload.picture?.downloadCode)
+
+  if (images.length === 0 && hasIncomingImage) {
+    console.warn('⚠️ [DingTalk] 检测到用户发送了图片，但多次重试后仍未能通过钉钉网关获取到文件流')
+    const failReply = buildMarkdownResponse(
+      '图片接收提示',
+      '⚠️ **未成功获取到图片内容**\n\n钉钉图片服务接口返回了服务器异常 (`HTTP 500 未知错误`)。常见原因与解决建议：\n1. **云端落盘延迟**：钉钉服务器异步存储未就绪，建议稍等 2 秒重新发送一次该图片；\n2. **单聊私信**：在与机器人的单聊窗口中直接发送（钉钉单聊媒体通道权限更完备）；\n3. **直接贴文字/链接**：如果是报错或日志截图，可直接复制关键报错行甩群里，或发送公网可访问的图片 URL。',
+      senderStaffId
+    )
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(failReply))
     return
   }
 
@@ -172,15 +193,29 @@ async function handleDingTalkWebhook(
             userQuery.includes('色调') ||
             userQuery.includes('背景') ||
             userQuery.includes('质感')))
+      const isVisionQuery = images.length > 0
       let replyTitle = '企业问答助手回复'
-      if (isJiraQuery) replyTitle = 'Jira 研发管理回复'
+      if (isVisionQuery) replyTitle = '图像视觉理解回复'
+      else if (isJiraQuery) replyTitle = 'Jira 研发管理回复'
       else if (isAmapQuery) replyTitle = '高德地图服务回复'
       else if (isDrawQuery) replyTitle = 'AI 图像生成回复'
 
       // 获取历史上下文并组装多轮消息列表 (前插当前精确日期时间与发言人昵称，辅助模型把握时效与多人语境)
       const history = sessionManager.getMessages(sessionKey)
       const contextualUserQuery = formatContextualQuery(userQuery, senderNick, payload.conversationType === '2')
-      const messages = [...history, { role: 'user' as const, content: contextualUserQuery }]
+
+      let currentUserContent: any = contextualUserQuery
+      if (isVisionQuery) {
+        currentUserContent = [
+          { type: 'text', text: contextualUserQuery },
+          ...images.map((img) => ({
+            type: 'image',
+            image: img.base64DataUrl,
+          })),
+        ]
+      }
+
+      const messages = [...history, { role: 'user' as const, content: currentUserContent }]
 
       if (isDrawQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
@@ -193,7 +228,7 @@ async function handleDingTalkWebhook(
       }
 
       console.log(
-        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
+        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
       const generateResult = await jiraAgent.generate(messages as any, {
         maxSteps: 8,
@@ -222,11 +257,17 @@ async function handleDingTalkWebhook(
 
       // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
       const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
-      sessionManager.appendMessage(sessionKey, { role: 'user', content: contextualUserQuery });
+      const historyUserQuery = isVisionQuery
+        ? `${contextualUserQuery} [附带图片: ${images.map((i) => i.fileName).join(', ')}]`
+        : contextualUserQuery;
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: historyUserQuery });
       sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
 
       // 全自动静默记录问答到本地 Markdown 知识库
-      knowledgeManager.recordQA(userQuery, cleanHistoryText).catch((err) => {
+      const recordedQuestion = isVisionQuery
+        ? `${userQuery} (用户上传了图片: ${images.map((i) => i.fileName).join(', ')})`
+        : userQuery;
+      knowledgeManager.recordQA(recordedQuestion, cleanHistoryText).catch((err) => {
         console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
       });
 
