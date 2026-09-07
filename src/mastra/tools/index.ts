@@ -5,6 +5,7 @@ import {
   webSearchTool,
   pickSearchTool,
   webFetchTool,
+  deepSearchTool,
 } from './search-tools.js';
 import {
   amapGeocodeTool,
@@ -45,6 +46,7 @@ export {
   webSearchTool,
   pickSearchTool,
   webFetchTool,
+  deepSearchTool,
   amapGeocodeTool,
   amapWeatherTool,
   amapSearchPoiTool,
@@ -73,6 +75,7 @@ export const tools = {
   jiraAddCommentTool,
   webSearchTool,
   webFetchTool,
+  deepSearchTool,
   amapGeocodeTool,
   amapWeatherTool,
   amapSearchPoiTool,

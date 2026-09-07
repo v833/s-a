@@ -7,6 +7,8 @@ dotenv.config()
 const CLIENT_ID = process.env.DINGTALK_CLIENT_ID || process.env.DINGTALK_APP_KEY || ''
 const CLIENT_SECRET = process.env.DINGTALK_CLIENT_SECRET || process.env.DINGTALK_APP_SECRET || ''
 const CARD_TEMPLATE_ID = process.env.DINGTALK_CARD_TEMPLATE_ID || ''
+// AI 卡片流式开关: 显式设为 false/0 时关闭卡片渲染, 降级为 Markdown/SPLIT 消息
+const CARD_ENABLED = process.env.DINGTALK_CARD_ENABLED !== 'false' && process.env.DINGTALK_CARD_ENABLED !== '0'
 
 interface AccessTokenCache {
   token: string
@@ -64,20 +66,20 @@ export async function sendInitialStreamingCard(options: {
   initialTitle?: string
   isGroup?: boolean
 }): Promise<boolean> {
-  if (!CARD_TEMPLATE_ID) {
+  if (!CARD_ENABLED || !CARD_TEMPLATE_ID) {
     return false
   }
 
   try {
     const accessToken = await getDingTalkAccessToken()
     const isGroup = options.isGroup !== false
-    // ⚠️ 当前模板 6402ac7e-... 的必填变量为 content/markdown/msg（实测确认），
-    // 勿改为官方教程的 finalContent —— 模板无此变量会报 MissingcardData (HTTP 400)
+    // AI 卡片模板固定变量规范: title(标题) + finalContent(最终内容)
+    // ⚠️ cardParamMap 的 key 必须与模板中定义的变量名一致，否则投放报 MissingcardData
+    // 注意: 流式更新 PUT /v1.0/card/streaming 的 key 须绑定模板「流式 Markdown 组件」变量 content,
+    //       与投放阶段用的 finalContent 不同 (实测用 finalContent 做流式 key 会报 unknownError)
     const cardParamMap = {
       title: options.initialTitle || 'Jira AI 助手',
-      content: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
-      markdown: '🤖 正在连接 Jira 系统并检索数据，请稍候...',
-      msg: '🤖 正在连接 Jira 系统并检索数据，请稍候...'
+      finalContent: '🤖 正在连接 Jira 系统并检索数据，请稍候...'
       // ⚠️ 勿加 sys_lastMessageI18n：其值为 JSON 字符串，createAndDeliver 会报
       // RequestParameterMalformed / MissingcardData 导致投放失败（钉钉对该字段值校验严格）
     }
@@ -157,10 +159,11 @@ export async function updateStreamingCardChunk(options: {
       body: JSON.stringify({
         outTrackId: options.outTrackId,
         guid: `chunk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        key: options.key || 'content', // 与当前模板的 content 变量对应
+        key: options.key || 'content', // 绑定模板「流式 Markdown 组件」变量 content (实测: finalContent 会报 unknownError)
         content: options.content,
         isFinalize: Boolean(options.isFinalize),
-        isFull: true
+        isFull: true,
+        isError: false
       }),
       signal: AbortSignal.timeout(4000)
     })
@@ -192,7 +195,7 @@ export async function renderDingTalkStreamingResponse(options: {
 
   // 0. 优先尝试投放钉钉官方 AI 互动卡片 (AI 流式卡片优先于拟人化分条协议)
   let hasCard = false
-  if (CARD_TEMPLATE_ID && conversationId) {
+  if (CARD_ENABLED && CARD_TEMPLATE_ID && conversationId) {
     hasCard = await sendInitialStreamingCard({
       openConversationId: conversationId,
       outTrackId,

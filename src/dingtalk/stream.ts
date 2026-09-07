@@ -86,7 +86,7 @@ export async function startDingTalkStreamClient() {
           msgtype: 'markdown',
           markdown: {
             title: '企业助手提示',
-            text: '你好！我是企业智能问答助手。\n\n- 💡 **技术与业务问答**：支持日常技术探讨、编程协助与联网搜索。\n- 🖼️ **多模态图像识别**：直接发送截图、报错日志图或架构图，我能精准识别并进行代码排查与分析。\n- 📌 **Jira 研发管理**：直接提及工单号（如 CAD3D-12169），或输入 `/jira` 快速激活。\n- 🗺️ **高德地图出行**：支持天气查询、周边地点检索、两地路线规划（可输入 `/amap` 或直接询问天气/路线）。\n- 🔄 **多轮对话记忆**：默认支持上下文多轮追问；输入 `/clear` 或 `/reset` 可清空当前会话记忆。\n- 📚 **本地问答知识库**：问答全自动沉淀在本地 Markdown 文件中；输入 `/kb` 查看概览，输入 `/kb 关键词` 可直接检索历史记录。\n- 🎨 **AI 绘图与图生图**：支持输入 `/draw 描述` 或让助手画图；支持连续图生图（如“把上一张图改成赛博朋克风”），生成后自动在会话中渲染展示大图。',
+            text: '你好！我是企业智能问答助手。\n\n- 💡 **技术与业务问答**：支持日常技术探讨、编程协助与联网搜索。\n- 🔬 **DeepSearch 深度调研**：输入 `/deepsearch 主题` 或直接提要求，系统将自动拆解多维度子方向、并发多源权威检索并深度研读网页全文，输出严谨的深度研报。\n- 🖼️ **多模态图像识别**：直接发送截图、报错日志图或架构图，我能精准识别并进行代码排查与分析。\n- 📌 **Jira 研发管理**：直接提及工单号（如 CAD3D-12169），或输入 `/jira` 快速激活。\n- 🗺️ **高德地图出行**：支持天气查询、周边地点检索、两地路线规划（可输入 `/amap` 或直接询问天气/路线）。\n- 🔄 **多轮对话记忆**：默认支持上下文多轮追问；输入 `/clear` 或 `/reset` 可清空当前会话记忆。\n- 📚 **本地问答知识库**：问答全自动沉淀在本地 Markdown 文件中；输入 `/kb` 查看概览，输入 `/kb 关键词` 可直接检索历史记录。\n- 🎨 **AI 绘图与图生图**：支持输入 `/draw 描述` 或让助手画图；支持连续图生图（如“把上一张图改成赛博朋克风”），生成后自动在会话中渲染展示大图。',
           },
         });
       }
@@ -179,6 +179,14 @@ export async function startDingTalkStreamClient() {
       const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery);
       const isAmapQuery = userQuery.startsWith('/amap') || userQuery.startsWith('/map');
       const isV2EXQuery = userQuery.startsWith('/v2ex') || userQuery.toLowerCase().includes('v2ex');
+      const isDeepSearchQuery =
+        userQuery.startsWith('/deepsearch') ||
+        userQuery.startsWith('/deep') ||
+        userQuery.startsWith('/research') ||
+        userQuery.includes('深度搜索') ||
+        userQuery.includes('深度调研') ||
+        userQuery.includes('深入调研') ||
+        userQuery.includes('深入研究');
       const isDrawQuery =
         userQuery.startsWith('/draw') ||
         userQuery.startsWith('/image') ||
@@ -190,6 +198,7 @@ export async function startDingTalkStreamClient() {
         (userQuery.includes('改成') && (userQuery.includes('风格') || userQuery.includes('色调') || userQuery.includes('背景') || userQuery.includes('质感')));
       let replyTitle = '企业问答助手回复';
       if (isVisionQuery) replyTitle = '图像视觉理解回复';
+      else if (isDeepSearchQuery) replyTitle = 'DeepSearch 深度研究报告';
       else if (isJiraQuery) replyTitle = 'Jira 研发管理回复';
       else if (isAmapQuery) replyTitle = '高德地图服务回复';
       else if (isV2EXQuery) replyTitle = 'V2EX 社区速递回复';
@@ -215,7 +224,15 @@ export async function startDingTalkStreamClient() {
         { role: 'user' as const, content: currentUserContent },
       ];
 
-      if (isDrawQuery && sessionWebhook) {
+      if (isDeepSearchQuery && sessionWebhook) {
+        sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: 'DeepSearch 调研进行中',
+            text: '🔬 **DeepSearch 深度研究进行中...**\n\n正在自动拆解研究维度、并发多源权威检索并深入抓取研读网页全文（预计耗时 15~30 秒），请稍候...',
+          },
+        }).catch(() => {});
+      } else if (isDrawQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
           msgtype: 'markdown',
           markdown: {
@@ -225,10 +242,9 @@ export async function startDingTalkStreamClient() {
         }).catch(() => {});
       }
 
-
-      console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX社区' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
+      console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX社区' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
       const generateResult = await jiraAgent.generate(messages as any, {
-        maxSteps: 8,
+        maxSteps: 10,
         temperature: defaultTemperature,
         topP: defaultTopP,
         modelSettings: {
