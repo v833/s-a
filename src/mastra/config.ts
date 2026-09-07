@@ -51,7 +51,7 @@ function createEnhancedFetch(repetitionPenalty?: number, topP?: number) {
  */
 export function getModel(options: ModelConfigOptions = {}): any {
   const provider = options.provider || process.env.DEFAULT_MODEL_PROVIDER || 'openai'
-  const defaultModelName = options.modelName || process.env.DEFAULT_MODEL_NAME || 'gpt-4o-mini'
+  const defaultModelName = options.modelName || process.env.DEFAULT_MODEL_NAME || 'glm-5.3-flash'
   const topP = options.topP ?? defaultTopP
   const repetitionPenalty = options.repetitionPenalty ?? defaultRepetitionPenalty
   const customFetch = createEnhancedFetch(repetitionPenalty, topP)
@@ -73,7 +73,7 @@ export function getModel(options: ModelConfigOptions = {}): any {
     case 'deepseek': {
       const apiKey = process.env.DEEPSEEK_API_KEY || process.env.OPENAI_API_KEY || 'sk-mock-key'
       const baseURL = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1'
-      const modelName = options.modelName || process.env.DEEPSEEK_MODEL_NAME || 'deepseek-chat'
+      const modelName = options.modelName || process.env.DEEPSEEK_MODEL_NAME || 'deepseek-v4-flash'
       const deepseekProvider = createOpenAI({
         apiKey,
         baseURL,
@@ -88,7 +88,7 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const googleProvider = createGoogleGenerativeAI({
         apiKey
       })
-      const modelName = options.modelName || 'gemini-3.7-flash'
+      const modelName = options.modelName || 'gemini-3.8-flash'
       return googleProvider(modelName)
     }
 
@@ -97,14 +97,14 @@ export function getModel(options: ModelConfigOptions = {}): any {
       const anthropicProvider = createAnthropic({
         apiKey
       })
-      const modelName = options.modelName || 'claude-3-5-sonnet-20241022'
+      const modelName = options.modelName || 'claude-sonnet-4-6'
       return anthropicProvider(modelName)
     }
 
     case 'custom': {
       const apiKey = process.env.CUSTOM_OPENAI_API_KEY || 'custom-key'
       const baseURL = process.env.CUSTOM_OPENAI_BASE_URL || 'http://localhost:11434/v1'
-      const modelName = options.modelName || process.env.CUSTOM_OPENAI_MODEL_NAME || 'llama3.3'
+      const modelName = options.modelName || process.env.CUSTOM_OPENAI_MODEL_NAME || 'gpt-5.4-mini'
       const customProvider = createOpenAI({
         apiKey,
         baseURL,
@@ -152,6 +152,39 @@ export const defaultFrequencyPenalty: number = defaultRepetitionPenalty > 1.0
 export const defaultPresencePenalty: number = defaultRepetitionPenalty > 1.0
   ? Number((defaultRepetitionPenalty - 1.0).toFixed(2))
   : 0.0
+
+/**
+ * 获取当前运行时生效的模型名称与提供商信息
+ */
+export function getCurrentModelInfo(): { provider: string; modelName: string } {
+  const provider = process.env.DEFAULT_MODEL_PROVIDER || 'openai'
+  let modelName = process.env.DEFAULT_MODEL_NAME
+
+  if (!modelName) {
+    switch (provider.toLowerCase()) {
+      case 'deepseek':
+        modelName = process.env.DEEPSEEK_MODEL_NAME || 'deepseek-v4-flash'
+        break
+      case 'google':
+        modelName = 'gemini-3.8-flash'
+        break
+      case 'anthropic':
+        modelName = 'claude-sonnet-4-6'
+        break
+      case 'custom':
+        modelName = process.env.CUSTOM_OPENAI_MODEL_NAME || 'gpt-5.4-mini'
+        break
+      default:
+        modelName = 'glm-5.3-flash'
+        break
+    }
+  }
+
+  return { provider, modelName }
+}
+
+export const currentModelInfo = getCurrentModelInfo()
+export const currentModelName = currentModelInfo.modelName
 
 /**
  * 默认导出的模型实例

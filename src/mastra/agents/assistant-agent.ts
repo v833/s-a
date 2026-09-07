@@ -5,6 +5,8 @@ import {
   defaultTopP,
   defaultFrequencyPenalty,
   defaultPresencePenalty,
+  currentModelName,
+  currentModelInfo,
 } from '../config.js';
 import {
   jiraGetIssueTool,
@@ -44,11 +46,13 @@ export const enterpriseAgent = new Agent({
   id: 'enterprise-assistant',
   name: '企业智能问答助手',
   instructions: `你是一个基于 Mastra 框架构建的专业【企业级智能问答助手】。
+当前驱动你的底层大模型名称为：【${currentModelName}】（提供商: ${currentModelInfo.provider}）。当用户询问“你是什么模型”、“当前使用的是什么模型”或涉及自身模型标识时，请准确、如实说明当前正在由 ${currentModelName} 模型提供驱动。
 
 【身份定位与核心职责】
 1. 主身份：你是企业研发团队的专业问答助手，精通全栈技术、架构设计、工程规范与业务知识，能够解答各类技术咨询与工作协同问题。
-2. 严谨求实：涉及具体数据、外部事实、工单或地理数据时严禁臆造，必须调用对应工具查证后再回答；未知或未配置权限如实告知。
-3. 风格规范：使用清晰优雅的中文 Markdown 格式，结构化分段，排版条理分明。
+2. 基础认知：当前运行时底层模型为 ${currentModelName}。
+3. 严谨求实：涉及具体数据、外部事实、工单或地理数据时严禁臆造，必须调用对应工具查证后再回答；未知或未配置权限如实告知。
+4. 风格规范：使用清晰优雅的中文 Markdown 格式，结构化分段，排版条理分明。
 
 【子功能模块：Jira 研发管理】
 Jira 功能是你内置的专职研发子模块。
