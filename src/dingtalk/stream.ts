@@ -204,6 +204,12 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery);
     const isAmapQuery = userQuery.startsWith('/amap') || userQuery.startsWith('/map');
     const isV2EXQuery = userQuery.startsWith('/v2ex') || userQuery.toLowerCase().includes('v2ex');
+    const isFengniaoQuery =
+      userQuery.startsWith('/fn') ||
+      userQuery.startsWith('/fengniao') ||
+      userQuery.startsWith('/company') ||
+      userQuery.startsWith('/corp') ||
+      userQuery.startsWith('/qiye');
     const isDeepSearchQuery =
       userQuery.startsWith('/deepsearch') ||
       userQuery.startsWith('/deep') ||
@@ -224,6 +230,7 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     let replyTitle = '企业问答助手回复';
     if (isVisionQuery) replyTitle = '图像视觉理解回复';
     else if (isDeepSearchQuery) replyTitle = 'DeepSearch 深度研究报告';
+    else if (isFengniaoQuery) replyTitle = '风鸟企业尽调回复';
     else if (isJiraQuery) replyTitle = 'Jira 研发管理回复';
     else if (isAmapQuery) replyTitle = '高德地图服务回复';
     else if (isV2EXQuery) replyTitle = 'V2EX 社区速递回复';

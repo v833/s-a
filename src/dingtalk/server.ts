@@ -180,6 +180,13 @@ async function handleDingTalkWebhook(
     try {
       const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery)
       const isAmapQuery = userQuery.startsWith('/amap') || userQuery.startsWith('/map')
+      const isV2EXQuery = userQuery.startsWith('/v2ex') || userQuery.toLowerCase().includes('v2ex')
+      const isFengniaoQuery =
+        userQuery.startsWith('/fn') ||
+        userQuery.startsWith('/fengniao') ||
+        userQuery.startsWith('/company') ||
+        userQuery.startsWith('/corp') ||
+        userQuery.startsWith('/qiye')
       const isDeepSearchQuery =
         userQuery.startsWith('/deepsearch') ||
         userQuery.startsWith('/deep') ||
@@ -205,8 +212,10 @@ async function handleDingTalkWebhook(
       let replyTitle = '企业问答助手回复'
       if (isVisionQuery) replyTitle = '图像视觉理解回复'
       else if (isDeepSearchQuery) replyTitle = 'DeepSearch 深度研究报告'
+      else if (isFengniaoQuery) replyTitle = '风鸟企业尽调回复'
       else if (isJiraQuery) replyTitle = 'Jira 研发管理回复'
       else if (isAmapQuery) replyTitle = '高德地图服务回复'
+      else if (isV2EXQuery) replyTitle = 'V2EX 社区速递回复'
       else if (isDrawQuery) replyTitle = 'AI 图像生成回复'
 
       // 获取历史上下文并组装多轮消息列表 (前插当前精确日期时间与发言人昵称，辅助模型把握时效与多人语境)
@@ -234,6 +243,14 @@ async function handleDingTalkWebhook(
             text: '🔬 **DeepSearch 深度研究进行中...**\n\n正在自动拆解研究维度、并发多源权威检索并深入抓取研读网页全文（预计耗时 15~30 秒），请稍候...',
           },
         }).catch(() => {})
+      } else if (isFengniaoQuery && sessionWebhook) {
+        sendDingTalkMessage(sessionWebhook, {
+          msgtype: 'markdown',
+          markdown: {
+            title: '正在进行风鸟企业尽调',
+            text: '🏢 **风鸟企业工商与风险查询中...**\n\n正在调取全国企业信用及工商风险数据库分析中，请稍候...',
+          },
+        }).catch(() => {})
       } else if (isDrawQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
           msgtype: 'markdown',
@@ -245,7 +262,7 @@ async function handleDingTalkWebhook(
       }
 
       console.log(
-        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
+        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isFengniaoQuery ? '风鸟企业尽调' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
       const generateResult = await jiraAgent.generate(messages as any, {
         maxSteps: 10,

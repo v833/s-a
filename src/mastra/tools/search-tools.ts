@@ -49,9 +49,9 @@ async function executeTavilySearch(query: string, maxResults = 5): Promise<strin
     if (lines.length > 0) {
       lines.push('---');
       lines.push('💡【时效性与可靠性核验指引】:');
-      lines.push('上方搜索摘要来自网络快照或第三方收录，可能存在过时或滞后信息。');
-      lines.push('若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！');
-      lines.push('必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
+      lines.push('1. 上方搜索摘要来自网络快照或第三方收录，可能存在过时或滞后信息。');
+      lines.push('2. 若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
+      lines.push('3. 最终回复用户时，必须在回复最下方附上【参考出处】，列出引用的源网页完整可点击链接与标题。');
     }
 
     return lines.join('\n') || '没有找到相关结果';
@@ -103,9 +103,9 @@ async function executeSerperSearch(query: string, maxResults = 5): Promise<strin
     if (lines.length > 0) {
       lines.push('---');
       lines.push('💡【时效性与可靠性核验指引】:');
-      lines.push('上方搜索摘要来自 Google 历史快照或第三方收录，可能存在过时信息。');
-      lines.push('若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！');
-      lines.push('必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
+      lines.push('1. 上方搜索摘要来自 Google 历史快照或第三方收录，可能存在过时信息。');
+      lines.push('2. 若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
+      lines.push('3. 最终回复用户时，必须在回复最下方附上【参考出处】，列出引用的源网页完整可点击链接与标题。');
     }
 
     return lines.join('\n') || '没有找到相关结果';
@@ -491,7 +491,7 @@ export const deepSearchTool = createTool({
     reportParts.push('1. **明确结论先行**：给出清晰的 Executive Summary 核心定论。');
     reportParts.push('2. **技术细节与机制剖析**：拆解原理与具体实践，严禁空话套话。');
     reportParts.push('3. **时效性与版本对比**：结合上面核验的发布日期，指出历史方案与最新做法的演进。');
-    reportParts.push('4. **权威出处标注**：文末列出本次深度研究参考的核心权威来源与链接。');
+    reportParts.push('4. **权威出处标注**：文末统一附上【参考出处】清单，包含所有参考的权威来源标题、完整可点击 URL 链接与发布时间。');
 
     return reportParts.join('\n');
   },

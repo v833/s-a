@@ -33,11 +33,8 @@ s-a/
 │   │   │   ├── data-analyst-agent.ts # 数据分析师 Agent (指标推导与统计)
 │   │   │   └── index.ts           # Agents 统一导出
 │   │   ├── tools/                 # 类型安全工具库 (基于 Zod 严格校验)
-│   │   │   ├── weather-tool.ts    # 真实全球实时天气与预报查询工具
-│   │   │   ├── calculator-tool.ts # 高精度数学、统计与公式计算工具
-│   │   │   ├── knowledge-search-tool.ts # 知识库检索与文档片段抽取工具
-│   │   │   ├── data-validator-tool.ts   # 原始数据清洗、结构校验与特征提取
-│   │   │   └── index.ts           # Tools 统一导出
+│   │   ├── fengniao/              # 风鸟企业工商与风险尽调模块 (工商/股东/高管/投资/变更/6大风险/尽调研报)
+│   │   ├── v2ex/                  # V2EX 开发者社区互动模块 (热帖/最新/节点/详情)
 │   │   └── workflows/             # 确定性工作流
 │   │       ├── content-pipeline.ts # 内容流水线: [主题规范] -> [知识聚合] -> [结构化成文]
 │   │       ├── data-report-pipeline.ts # 数据分析流水线: [数据清洗] -> [统计指标] -> [生成报告]
@@ -49,6 +46,10 @@ s-a/
 │   │   ├── client.ts              # 钉钉消息发送客户端与签名算法
 │   │   └── types.ts               # 报文类型定义
 │   └── index.ts                   # 生产服务主入口
+├── data/                          # 本地数据与持久化目录 (.gitignore 排除)
+│   ├── knowledge/                 # 知识库文档与历史问答语料 (QA/Markdown)
+│   ├── images/                    # 运行时 AI 生图产物与静态资源
+│   └── sessions.json              # 对话会话与上下文持久化记录
 ├── .env.example                   # 环境变量配置模板
 ├── .env                           # 本地环境变量
 ├── tsconfig.json                  # TypeScript 严格配置
@@ -77,7 +78,22 @@ DINGTALK_CLIENT_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
 # 模式 B: HTTP Webhook 模式 (需公网 IP / 域名)
 DINGTALK_PORT=3000
 DINGTALK_APP_SECRET=SECxxxxxxxxxxxxxxxxxxxxxxxx
+
+# 模式 C: 钉钉群自定义机器人主动推送 (带加签安全校验)
+DINGTALK_WEBHOOK_URL=https://oapi.dingtalk.com/robot/send?access_token=xxxxxx
+DINGTALK_WEBHOOK_SECRET=SECxxxxxxxxxxxxxxxxxxxxxxxx
+
+# 风鸟 (Fengniao) 企业查询与尽调个人 Key (在风鸟 Web 端 API Key 页面获取)
+FN_API_KEY=your_fengniao_api_key_here
 ```
+
+> 📌 **环境配置与本地数据备忘规范**：
+> - **配置与数据集中管理**：
+>   - 项目所有敏感凭证（模型 Key、钉钉 Webhook/加签密钥等）均统一维护在项目根目录的 `.env` 中（完整示例见 `.env.example`）。
+>   - 知识库语料、历史问答记录 (`data/knowledge/qa/`)、会话状态 (`data/sessions.json`) 及生图缓存 (`data/images/`) 统一持久化在项目根目录的 `data/` 目录中。
+> - **开发者 / Agent 注意事项**：
+>   - 由于 `.env` 与 `data/` 均已被 `.gitignore` 排除且 `.env` 属于隐藏文件，系统全局环境以及基于 gitignore 的默认文件检索工具（如 `fd` / `find_by_name` / `ripgrep`）默认会跳过它们。
+>   - 在编写脚本、排查问题、知识库检索或调用群推送等外部能力时，**必须直接指定并读取/写入项目根目录下的 `.env` 与 `data/` 对应路径**，避免误判为配置或文件不存在。
 
 ### 2. 启动服务
 ```bash
@@ -98,3 +114,34 @@ pnpm build
 ```
 
 在钉钉群内 `@机器人` 提问（例如 `@AI 查一下北京今天天气` 或 `@AI 计算 128 * 45 + 320`），Agent 将自动调度对应工具并直接以 Markdown 卡片回复群聊。
+
+---
+
+## ⚡ 常用 Slash 快捷指令
+
+机器人支持在钉钉群聊或单聊中直接输入 Slash 快捷指令，快速唤起对应专属领域能力：
+
+| 指令 | 别名 | 描述 | 典型示例 |
+| :--- | :--- | :--- | :--- |
+| `/fn <操作> <企业>` | `/fengniao`, `/company`, `/corp` | **风鸟企业工商与司法风险尽调** (支持企业模糊匹配、工商四维、6大司法风险排查及 360° 尽调研报) | `/fn 尽调 腾讯` <br> `/fn 风险 比亚迪` <br> `/fn 股东 阿里巴巴` |
+| `/jira <工单/操作>` | - | **Jira 研发协同管理** (工单详情、状态流转、缺陷创建与搜索) | `/jira CAD2D-27333` <br> `/jira 查一下待处理的前端缺陷` |
+| `/deepsearch <主题>` | `/deep`, `/research` | **DeepSearch 深度联网调研** (多维度并发检索并研读网页全文成文) | `/deepsearch 2026年具身智能机器人行业发展趋势` |
+| `/draw <画面描述>` | `/image` | **AI 图像绘制与图生图** (支持文字生成高清图片及基于上下文/原图重绘) | `/draw 一只赛博朋克风格的机械猫，霓虹夜景，8k高清` |
+| `/amap <需求>` | `/map` | **高德地图服务** (天气查询、POI搜索、路径导航) | `/amap 从深圳腾讯大厦到深圳机场怎么走` |
+| `/v2ex <分类/ID>` | - | **V2EX 开发者社区速递** (热帖榜单、最新帖子、节点探索与回帖透视) | `/v2ex hot` <br> `/v2ex latest` <br> `/v2ex node python` |
+| `/kb <关键词>` | - | **企业知识库检索** (本地 Markdown 与历史问答语料检索) | `/kb 部署规范` |
+| `/clear` | `/reset` | **重置上下文会话** (清空当前会话历史记忆) | `/clear` |
+
+### 🏢 风鸟企业查询 (`/fn`) 详细用法
+
+- **全景尽调报告**：`/fn 尽调 [企业名]` 或 `/fn 报告 [企业名]`
+  - 一键拉取工商基础、股东与股权结构、董监高名单、对外投资、工商变更及 6 大司法/经营风险，生成标准化 360° 企业尽调研报。
+- **司法与经营风险排查**：`/fn 风险 [企业名]` 或 `/fn 司法 [企业名]`
+  - 穿透排查 6 大风险维度：经营异常（D1）、严重违法（D2）、被执行人（C2）、失信被执行人（C3）、限制高消费（C4）、行政处罚（D11）。
+- **工商维度专查**：
+  - 基本信息：`/fn [企业名]` 或 `/fn 基本信息 [企业名]`
+  - 股东结构：`/fn 股东 [企业名]`
+  - 主要人员：`/fn 高管 [企业名]` 或 `/fn 人员 [企业名]`
+  - 对外投资：`/fn 投资 [企业名]` 或 `/fn 对外投资 [企业名]`
+  - 工商变更：`/fn 变更 [企业名]` 或 `/fn 工商变更 [企业名]`
+

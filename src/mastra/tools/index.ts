@@ -36,6 +36,18 @@ import {
   v2exTools,
   v2exClient,
 } from '../v2ex/index.js';
+import {
+  fengniaoSearchTool,
+  fengniaoBasicInfoTool,
+  fengniaoShareholdersTool,
+  fengniaoExecutivesTool,
+  fengniaoInvestmentsTool,
+  fengniaoChangesTool,
+  fengniaoRiskTool,
+  fengniaoDueDiligenceTool,
+  fengniaoTools,
+  fengniaoClient,
+} from '../fengniao/index.js';
 
 export {
   jiraGetIssueTool,
@@ -67,6 +79,16 @@ export {
   v2exTokenInfoTool,
   v2exTools,
   v2exClient,
+  fengniaoSearchTool,
+  fengniaoBasicInfoTool,
+  fengniaoShareholdersTool,
+  fengniaoExecutivesTool,
+  fengniaoInvestmentsTool,
+  fengniaoChangesTool,
+  fengniaoRiskTool,
+  fengniaoDueDiligenceTool,
+  fengniaoTools,
+  fengniaoClient,
 };
 
 export const tools = {
@@ -89,4 +111,12 @@ export const tools = {
   v2exNodeTopicsTool,
   v2exTopicDetailsTool,
   v2exTokenInfoTool,
+  fengniaoSearchTool,
+  fengniaoBasicInfoTool,
+  fengniaoShareholdersTool,
+  fengniaoExecutivesTool,
+  fengniaoInvestmentsTool,
+  fengniaoChangesTool,
+  fengniaoRiskTool,
+  fengniaoDueDiligenceTool,
 };
