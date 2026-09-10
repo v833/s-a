@@ -48,6 +48,15 @@ import {
   fengniaoTools,
   fengniaoClient,
 } from '../fengniao/index.js';
+import {
+  tregSearchCatalogTool,
+  tregGetEndpointTool,
+  tregCallTool,
+  tregBalanceTool,
+  tregListToolsTool,
+  tregTools,
+  tregClient,
+} from '../treg/index.js';
 
 export {
   jiraGetIssueTool,
@@ -89,6 +98,13 @@ export {
   fengniaoDueDiligenceTool,
   fengniaoTools,
   fengniaoClient,
+  tregSearchCatalogTool,
+  tregGetEndpointTool,
+  tregCallTool,
+  tregBalanceTool,
+  tregListToolsTool,
+  tregTools,
+  tregClient,
 };
 
 export const tools = {
@@ -119,4 +135,9 @@ export const tools = {
   fengniaoChangesTool,
   fengniaoRiskTool,
   fengniaoDueDiligenceTool,
+  tregSearchCatalogTool,
+  tregGetEndpointTool,
+  tregCallTool,
+  tregBalanceTool,
+  tregListToolsTool,
 };

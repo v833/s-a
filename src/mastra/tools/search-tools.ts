@@ -7,126 +7,358 @@ import { z } from 'zod';
 import TurndownService from 'turndown';
 import { safeFetchUrl } from './safe-fetch.js';
 
+// ── 搜索配置与时效性辅助 ──────────────────────────────
+
+export interface SearchOptions {
+  query: string;
+  maxResults?: number;
+  timeRange?: 'day' | 'week' | 'month' | 'year';
+  topic?: 'general' | 'news';
+  searchDepth?: 'basic' | 'advanced';
+  days?: number;
+}
+
+/** 智能推断搜索时效性与主题类型（纯基于相对时间词汇，绝不硬编码年份） */
+function inferSearchTimeAndTopic(
+  query: string,
+  userTimeRange?: 'day' | 'week' | 'month' | 'year',
+  userTopic?: 'general' | 'news',
+  userDays?: number
+): { timeRange?: 'day' | 'week' | 'month' | 'year'; topic: 'general' | 'news'; days?: number } {
+  if (userTimeRange || userTopic || userDays) {
+    return { timeRange: userTimeRange, topic: userTopic || 'general', days: userDays };
+  }
+
+  const q = query.toLowerCase();
+  let timeRange: 'day' | 'week' | 'month' | 'year' | undefined;
+  let topic: 'general' | 'news' = 'general';
+  let days: number | undefined;
+
+  // 1. 24~48 小时极速时效词（今日、昨天、实时、突发等）
+  if (/(今天|今日|明天|昨日|昨天|刚刚|实时|最新消息|突发|今日热点|几点|today|yesterday|breaking)/i.test(q)) {
+    timeRange = 'day';
+    topic = 'news';
+    days = 2;
+  }
+  // 2. 7 天级周度时效词（本周、最近几天、降价、官宣、发布会等）
+  else if (/(本周|这周|最近几天|近几日|近一周|近七天|this week|recent days|降价|发布会|官宣|大降价|调价)/i.test(q)) {
+    timeRange = 'week';
+    topic = 'news';
+    days = 7;
+  }
+  // 3. 30 天级月度时效词（最新、近期、近况、当前现状、最新版本、更新等）
+  else if (
+    /(最新|近期|近况|最近|这个月|本月|当前|现状|更新|最新版本|升级|发布|上线|财报|价格|收费|最新进展|latest|recent|new|release|pricing|changelog)/i.test(
+      q
+    )
+  ) {
+    timeRange = 'month';
+    days = 30;
+  }
+  // 4. 年度级时效词（今年、今年度、趋势、排行榜、评测、对比等）
+  else if (/(今年|今年度|趋势|排行榜|评测|对比|调研)/i.test(q)) {
+    timeRange = 'year';
+    days = 365;
+  }
+
+  // 5. 新闻与资讯类词汇自动定向到 news 主题
+  if (/(新闻|资讯|快讯|通报|报道|news|announcement)/i.test(q)) {
+    topic = 'news';
+  }
+
+  return { timeRange, topic, days };
+}
+
+/** 格式化网页发布日期标签 */
+function formatPublishDateTag(dateStr?: string): string {
+  if (!dateStr) return '*(发布时间未在摘要中显式标注，请结合 web_fetch 正文核实)*';
+  const parsed = new Date(dateStr);
+  if (isNaN(parsed.getTime())) {
+    return `发布日期: ${dateStr}`;
+  }
+  const now = new Date();
+  const diffMs = now.getTime() - parsed.getTime();
+  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+  const diffDays = Math.floor(diffHours / 24);
+  const formattedDate = parsed.toISOString().split('T')[0];
+
+  if (diffHours < 0) {
+    return `发布日期: ${formattedDate} (${dateStr})`;
+  } else if (diffHours <= 24) {
+    return `发布日期: ${formattedDate} 🔥 [今日最新 / 约 ${diffHours} 小时前]`;
+  } else if (diffDays <= 7) {
+    return `发布日期: ${formattedDate} ⚡ [本周最新 / 约 ${diffDays} 天前]`;
+  } else if (diffDays <= 30) {
+    return `发布日期: ${formattedDate} 🕒 [本月近期 / 约 ${diffDays} 天前]`;
+  } else if (diffDays <= 365) {
+    return `发布日期: ${formattedDate} [一年内发布]`;
+  } else {
+    const yearsAgo = (diffDays / 365).toFixed(1);
+    return `发布日期: ${formattedDate} ⚠️ [历史旧文 / 约 ${yearsAgo} 年前，注意信息可能已过时/已变更]`;
+  }
+}
+
 // ── 搜索执行实现 ──────────────────────────────
 
-/** 执行 Tavily 搜索请求 */
-async function executeTavilySearch(query: string, maxResults = 5): Promise<string> {
+/** 执行 Tavily 搜索请求（支持高级时效性过滤与参数控制） */
+async function executeTavilySearch(options: any): Promise<string> {
   const apiKey = process.env.TAVILY_API_KEY;
   if (!apiKey) return '[web_search] 未配置 TAVILY_API_KEY，请在 .env 中设置';
 
+  const query = options.query;
+  const maxResults = options.max_results ?? options.maxResults ?? 5;
+  const searchDepth = options.search_depth ?? options.searchDepth ?? 'advanced';
+  const rawTimeRange = options.time_range ?? options.timeRange;
+  const rawTopic = options.topic;
+  const rawDays = options.days;
+
+  const { timeRange, topic, days } = inferSearchTimeAndTopic(query, rawTimeRange, rawTopic, rawDays);
+
+  const requestBody: any = {
+    api_key: apiKey,
+    query,
+    max_results: maxResults,
+    include_answer: true,
+    search_depth: searchDepth,
+    topic: topic === 'news' ? 'news' : 'general',
+  };
+
+  if (timeRange) {
+    requestBody.time_range = timeRange;
+  }
+  if (days && days > 0) {
+    requestBody.days = days;
+  }
+
+  console.log(
+    `🌐 [Tavily Search] Query: "${query}" | Topic: ${requestBody.topic} | TimeRange: ${timeRange || 'none'} | Days: ${days || 'auto'} | Depth: ${searchDepth}`
+  );
+
   try {
-    const res = await fetch('https://api.tavily.com/search', {
+    let res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        api_key: apiKey,
-        query,
-        max_results: maxResults,
-        include_answer: true,
-      }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!res.ok) return `[web_search] 请求失败: HTTP ${res.status}`;
+    let data = res.ok ? ((await res.json()) as any) : null;
 
-    const data = (await res.json()) as any;
+    // 容错与时效退火策略：如果严格时间范围 (day/week) 或 news 检索结果为 0，自动降级为 month/general 重新检索一次，防止零结果
+    if (!data || !data.results || data.results.length === 0) {
+      if (timeRange === 'day' || timeRange === 'week' || topic === 'news') {
+        console.log(`🔄 [Tavily Search] 严格时效/新闻无结果，自动扩大检索窗口为 month 重试...`);
+        const fallbackBody = {
+          ...requestBody,
+          topic: 'general',
+          time_range: 'month',
+          days: 30,
+        };
+        const fallbackRes = await fetch('https://api.tavily.com/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(fallbackBody),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (fallbackRes.ok) {
+          data = (await fallbackRes.json()) as any;
+        }
+      }
+    }
+
+    if (!data || !data.results || data.results.length === 0) {
+      return `[web_search] 未找到与 "${query}" 相关的网页结果。建议精简搜索词或放宽时间限制。`;
+    }
+
     const lines: string[] = [];
 
     if (data.answer) {
-      lines.push(`## 快速摘要 (注意：摘要可能滞后，请核实源网页)\n${data.answer}\n`);
+      lines.push(
+        `## 💡 快速聚合摘要 (注意：摘要可能包含历史快照，请务必以正文一手查验为准)\n${data.answer}\n`
+      );
     }
 
-    for (const r of data.results || []) {
-      lines.push(`### ${r.title}`);
-      lines.push(`链接: ${r.url}`);
-      if (r.published_date) {
-        lines.push(`发布日期: ${r.published_date}`);
-      }
-      lines.push(`摘要: ${r.content || r.snippet || '无摘要'}`);
+    lines.push(`## 🔍 检索结果列表 (按时效性与关联度排序)\n`);
+
+    // 排序：有明确近期发布日期的优先靠前
+    const sortedResults = [...(data.results || [])].sort((a: any, b: any) => {
+      const dateA = a.published_date ? new Date(a.published_date).getTime() : 0;
+      const dateB = b.published_date ? new Date(b.published_date).getTime() : 0;
+      return dateB - dateA;
+    });
+
+    for (let i = 0; i < sortedResults.length; i++) {
+      const r = sortedResults[i];
+      const dateTag = formatPublishDateTag(r.published_date);
+      lines.push(`### [${i + 1}] ${r.title}`);
+      lines.push(`- **链接**: ${r.url}`);
+      lines.push(`- **${dateTag}**`);
+      lines.push(`- **摘要**: ${r.content || r.snippet || '无摘要'}`);
       lines.push('');
     }
 
-    if (lines.length > 0) {
-      lines.push('---');
-      lines.push('💡【时效性与可靠性核验指引】:');
-      lines.push('1. 上方搜索摘要来自网络快照或第三方收录，可能存在过时或滞后信息。');
-      lines.push('2. 若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
-      lines.push('3. 最终回复用户时，必须在回复最下方附上【参考出处】，列出引用的源网页完整可点击链接与标题。');
-    }
+    lines.push('---');
+    lines.push('💡【时效性与可靠性核验指引】:');
+    lines.push('1. **审查发布日期**：优先采信最新近期的官方公告与权威报道。');
+    lines.push('2. **严防历史旧文误导**：若结果带有 `⚠️ [历史旧文]` 标识或发布于数年前，切勿将其当作最新动态。若近期未搜到官方信息，应如实告知。');
+    lines.push('3. **权威一手查验 [web_fetch]**：对于最新版本、API 改动、官方定价或政策，可调用 [web_fetch] 抓取上方权威链接正文核验。');
+    lines.push('4. **必须附带参考出处**：最终回复用户时，文末附上【参考出处】模块及可点击的 Markdown 链接。');
 
-    return lines.join('\n') || '没有找到相关结果';
+    return lines.join('\n');
   } catch (err: any) {
     return `[web_search] 搜索异常: ${err?.message || err}`;
   }
 }
 
-/** 执行 Serper (Google) 搜索请求 */
-async function executeSerperSearch(query: string, maxResults = 5): Promise<string> {
+/** 执行 Serper (Google) 搜索请求（支持 Google News 与 TBS 时效过滤） */
+async function executeSerperSearch(options: any): Promise<string> {
   const apiKey = process.env.SERPER_API_KEY;
   if (!apiKey) return '[web_search] 未配置 SERPER_API_KEY，请在 .env 中设置';
 
+  const query = options.query;
+  const maxResults = options.max_results ?? options.maxResults ?? 5;
+  const rawTimeRange = options.time_range ?? options.timeRange;
+  const rawTopic = options.topic;
+  const rawDays = options.days;
+  const { timeRange, topic } = inferSearchTimeAndTopic(query, rawTimeRange, rawTopic, rawDays);
+
+  const isChinese = /[\u4e00-\u9fa5]/.test(query);
+  const gl = isChinese ? 'cn' : 'us';
+  const hl = isChinese ? 'zh-cn' : 'en';
+
+  // 映射 timeRange 到 Google tbs 参数
+  let tbs: string | undefined;
+  if (timeRange === 'day') tbs = 'qdr:d';
+  else if (timeRange === 'week') tbs = 'qdr:w';
+  else if (timeRange === 'month') tbs = 'qdr:m';
+  else if (timeRange === 'year') tbs = 'qdr:y';
+
+  const endpoint = topic === 'news' ? 'https://google.serper.dev/news' : 'https://google.serper.dev/search';
+
+  const requestBody: any = {
+    q: query,
+    num: maxResults,
+    gl,
+    hl,
+  };
+  if (tbs && topic !== 'news') {
+    requestBody.tbs = tbs;
+  }
+
+  console.log(
+    `🌐 [Serper Search] Endpoint: ${endpoint} | Query: "${query}" | TBS: ${tbs || 'none'} | Lang: ${hl}`
+  );
+
   try {
-    const res = await fetch('https://google.serper.dev/search', {
+    let res = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'X-API-KEY': apiKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ q: query, num: maxResults }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(15000),
     });
 
-    if (!res.ok) return `[web_search] 请求失败: HTTP ${res.status}`;
+    let data = res.ok ? ((await res.json()) as any) : null;
 
-    const data = (await res.json()) as any;
+    // 宽泛重试退火：若严格过滤无结果，退回通用搜索
+    if (!data || ((!data.organic || data.organic.length === 0) && (!data.news || data.news.length === 0))) {
+      if (tbs || topic === 'news') {
+        console.log(`🔄 [Serper Search] 严格检索无结果，尝试放宽为通用搜索重试...`);
+        const fallbackRes = await fetch('https://google.serper.dev/search', {
+          method: 'POST',
+          headers: {
+            'X-API-KEY': apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ q: query, num: maxResults, gl, hl }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (fallbackRes.ok) {
+          data = (await fallbackRes.json()) as any;
+        }
+      }
+    }
+
+    if (!data) return `[web_search] 请求失败: HTTP ${res.status}`;
+
     const lines: string[] = [];
 
     // Knowledge Graph（如果有）
     if (data.knowledgeGraph) {
       const kg = data.knowledgeGraph;
-      lines.push(`## ${kg.title}`);
+      lines.push(`## 📌 ${kg.title}`);
       if (kg.description) lines.push(kg.description);
       lines.push('');
     }
 
-    // Organic Results
-    for (const r of (data.organic || []).slice(0, maxResults)) {
-      lines.push(`### ${r.title}`);
-      lines.push(`链接: ${r.link}`);
-      if (r.date) {
-        lines.push(`发布日期: ${r.date}`);
-      }
-      lines.push(`摘要: ${r.snippet || '无摘要'}`);
+    const items = data.news || data.organic || [];
+    if (items.length === 0) {
+      return `[web_search] 未找到与 "${query}" 相关的 Google 搜索结果。`;
+    }
+
+    lines.push(`## 🔍 Google 检索结果列表 (按时效性与关联度排序)\n`);
+
+    for (let i = 0; i < items.length; i++) {
+      const r = items[i];
+      const link = r.link;
+      const title = r.title || '无标题';
+      const dateStr = r.date;
+      const dateTag = formatPublishDateTag(dateStr);
+
+      lines.push(`### [${i + 1}] ${title}`);
+      lines.push(`- **链接**: ${link}`);
+      lines.push(`- **${dateTag}**`);
+      if (r.source) lines.push(`- **来源**: ${r.source}`);
+      lines.push(`- **摘要**: ${r.snippet || '无摘要'}`);
       lines.push('');
     }
 
-    if (lines.length > 0) {
-      lines.push('---');
-      lines.push('💡【时效性与可靠性核验指引】:');
-      lines.push('1. 上方搜索摘要来自 Google 历史快照或第三方收录，可能存在过时信息。');
-      lines.push('2. 若问题涉及最新技术版本、API变动、官方文档、政策法规或即时动态，【切勿仅凭摘要草率回答】！必须调用 [web_fetch] 抓取上方最权威的 1~2 个官方/源头链接核查实际最新正文与更新时间。');
-      lines.push('3. 最终回复用户时，必须在回复最下方附上【参考出处】，列出引用的源网页完整可点击链接与标题。');
-    }
+    lines.push('---');
+    lines.push('💡【时效性与可靠性核验指引】:');
+    lines.push('1. **审查发布日期**：优先采信最新近期的官方公告与权威报道。');
+    lines.push(
+      '2. **严防历史旧文误导**：若结果带有 `⚠️ [历史旧文]` 标识或发布于数年前，切勿将其当作最新动态。若近期未搜到官方信息，应如实告知。'
+    );
+    lines.push('3. **权威一手查验 [web_fetch]**：对于最新版本、API 改动、官方定价或政策，可调用 [web_fetch] 抓取上方权威链接正文核验。');
+    lines.push('4. **必须附带参考出处**：最终回复用户时，文末附上【参考出处】模块及可点击的 Markdown 链接。');
 
-    return lines.join('\n') || '没有找到相关结果';
+    return lines.join('\n');
   } catch (err: any) {
     return `[web_search] 搜索异常: ${err?.message || err}`;
   }
 }
+
+const searchInputSchema = z.object({
+  query: z.string().describe('搜索关键词'),
+  time_range: z
+    .enum(['day', 'week', 'month', 'year'])
+    .optional()
+    .describe('可选：时间范围过滤（day=最近24小时，week=最近一周，month=最近一月，year=最近一年）。时效性提问建议指定。'),
+  topic: z
+    .enum(['general', 'news'])
+    .optional()
+    .describe('可选：搜索主题类型（news=强时效新闻与时事资讯；general=通用综合网页）'),
+  search_depth: z
+    .enum(['basic', 'advanced'])
+    .optional()
+    .default('advanced')
+    .describe('搜索深度：advanced=深度检索（推荐），basic=轻量检索'),
+  days: z.number().optional().describe('可选：限定最近 N 天内的结果（如 1, 3, 7, 30, 90, 365）'),
+  max_results: z.number().optional().default(5).describe('返回结果数量，默认 5'),
+});
 
 // ── Tavily 工具 ──────────────────────────────
 
 /** Tavily 实现的 web_search 工具。 */
 export const tavilySearchTool = createTool({
   id: 'web_search_tavily',
-  description: '搜索互联网获取最新信息。返回相关网页的标题、链接和内容摘要（基于 Tavily 引擎）',
-  inputSchema: z.object({
-    query: z.string().describe('搜索关键词'),
-    max_results: z.number().optional().default(5).describe('返回结果数量，默认 5'),
-  }),
+  description: '搜索互联网获取最新信息。支持时间范围过滤（day/week/month/year）与新闻主题定向（基于 Tavily 引擎）',
+  inputSchema: searchInputSchema,
   outputSchema: z.string().describe('搜索结果 Markdown 格式文本'),
   execute: async (inputData) => {
-    return await executeTavilySearch(inputData.query, inputData.max_results);
+    return await executeTavilySearch(inputData as any);
   },
 });
 
@@ -135,14 +367,11 @@ export const tavilySearchTool = createTool({
 /** Serper 实现的 web_search 工具（基于 Google 搜索）。 */
 export const serperSearchTool = createTool({
   id: 'web_search_serper',
-  description: '搜索互联网获取最新信息。返回 Google 搜索结果的标题、链接和摘要（基于 Serper 引擎）',
-  inputSchema: z.object({
-    query: z.string().describe('搜索关键词'),
-    max_results: z.number().optional().default(5).describe('返回结果数量，默认 5'),
-  }),
+  description: '搜索互联网获取最新信息。支持 Google News 与 TBS 时效过滤（基于 Serper 引擎）',
+  inputSchema: searchInputSchema,
   outputSchema: z.string().describe('搜索结果 Markdown 格式文本'),
   execute: async (inputData) => {
-    return await executeSerperSearch(inputData.query, inputData.max_results);
+    return await executeSerperSearch(inputData as any);
   },
 });
 
@@ -150,24 +379,20 @@ export const serperSearchTool = createTool({
 
 /**
  * 默认推荐的 web_search 工具：
- * 根据环境变量优先选用已配置的后端（Tavily 或 Serper），支持动态热切换。
+ * 根据环境变量优先选用已配置的后端（Tavily 或 Serper），支持动态热切换与智能时效性过滤。
  */
 export const webSearchTool = createTool({
   id: 'web_search',
   description:
-    '搜索互联网获取信息线索与网页链接。注意：搜索返回的摘要可能滞后或包含历史过时信息，仅作为线索发现；涉及最新技术版本、API变动、时效性事实等问题时，必须结合 web_fetch 抓取权威官方链接查验数据可靠性与最新状态。',
-  inputSchema: z.object({
-    query: z.string().describe('搜索关键词'),
-    max_results: z.number().optional().default(5).describe('返回结果数量，默认 5'),
-  }),
+    '【全网即时检索工具】搜索互联网获取最新权威信息线索与网页链接。支持时间范围过滤 (time_range: day/week/month/year) 与主题定向 (topic: news/general)。注意：搜索返回的摘要仅作为线索发现，请务必核对【发布日期】；涉及最新技术版本、API变动、官方定价/降价、政策时效事实时，必须结合 web_fetch 抓取权威官方链接查验真实最新状态。',
+  inputSchema: searchInputSchema,
   outputSchema: z.string().describe('搜索结果 Markdown 格式文本'),
   execute: async (inputData) => {
-    const { query, max_results = 5 } = inputData;
     if (process.env.TAVILY_API_KEY) {
-      return await executeTavilySearch(query, max_results);
+      return await executeTavilySearch(inputData as any);
     }
     if (process.env.SERPER_API_KEY) {
-      return await executeSerperSearch(query, max_results);
+      return await executeSerperSearch(inputData as any);
     }
     return '[web_search] 未配置 TAVILY_API_KEY 或 SERPER_API_KEY，请在 .env 中设置';
   },
@@ -264,11 +489,26 @@ export const webFetchTool = createTool({
         signal: AbortSignal.timeout(15000),
       });
 
-      if (!res.ok) return `抓取失败: HTTP ${res.status} ${res.statusText || ''}`.trim();
+      if (!res.ok) {
+        const isAntiBot = res.status === 403 || res.status === 429 || res.status === 503;
+        const tip = isAntiBot
+          ? `\n> 💡 提示：该页面可能启用了反爬虫防护或频控拦截 (HTTP ${res.status})。建议使用 Treg 工具网关 (如 treg_call 调用 diffbot.x.extract-analyze 或对应平台专有端点) 尝试突破反爬虫限制获取内容。`
+          : '';
+        return `抓取失败: HTTP ${res.status} ${res.statusText || ''}${tip}`.trim();
+      }
 
       const html = await res.text();
+      const isBlocked =
+        html.includes('Just a moment...') ||
+        (html.includes('Cloudflare') && html.includes('challenge')) ||
+        html.includes('Access Denied') ||
+        html.includes('Shield Blocked');
       const metaReport = extractPageMetadata(html, res, url);
       let markdown = htmlToMarkdown(html).trim();
+
+      if (isBlocked && markdown.length < 300) {
+        return `${metaReport}\n⚠️ 检测到目标网页包含反爬虫质询或盾牌拦截页面 (Cloudflare/Access Denied)。\n> 💡 建议方案：可调用 Treg 工具网关 (如 treg_call 配合 diffbot.x.extract-analyze 或对应平台专有端点) 绕过反爬虫防护获取正文。`;
+      }
 
       if (markdown.length > MAX_CONTENT_LENGTH) {
         markdown =
@@ -292,8 +532,12 @@ interface RawSearchItem {
   publishedDate?: string;
 }
 
-/** 内部基础检索调用，统一返回结构化条目 */
-async function rawSearch(query: string, maxResults = 5): Promise<RawSearchItem[]> {
+/** 内部基础检索调用，统一返回结构化条目（支持时效过滤与深度模式） */
+async function rawSearch(
+  query: string,
+  maxResults = 5,
+  timeRange: 'day' | 'week' | 'month' | 'year' | 'all' = 'year'
+): Promise<RawSearchItem[]> {
   if (process.env.TAVILY_API_KEY) {
     try {
       const res = await fetch('https://api.tavily.com/search', {
@@ -304,6 +548,8 @@ async function rawSearch(query: string, maxResults = 5): Promise<RawSearchItem[]
           query,
           max_results: maxResults,
           include_answer: false,
+          search_depth: 'advanced',
+          time_range: timeRange === 'all' ? undefined : timeRange,
         }),
         signal: AbortSignal.timeout(15000),
       });
@@ -322,13 +568,21 @@ async function rawSearch(query: string, maxResults = 5): Promise<RawSearchItem[]
 
   if (process.env.SERPER_API_KEY) {
     try {
+      const isChinese = /[\u4e00-\u9fa5]/.test(query);
+      const tbs = timeRange === 'month' ? 'qdr:m' : timeRange === 'year' ? 'qdr:y' : undefined;
       const res = await fetch('https://google.serper.dev/search', {
         method: 'POST',
         headers: {
           'X-API-KEY': process.env.SERPER_API_KEY,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ q: query, num: maxResults }),
+        body: JSON.stringify({
+          q: query,
+          num: maxResults,
+          gl: isChinese ? 'cn' : 'us',
+          hl: isChinese ? 'zh-cn' : 'en',
+          ...(tbs ? { tbs } : {}),
+        }),
         signal: AbortSignal.timeout(15000),
       });
       if (!res.ok) return [];
@@ -348,7 +602,10 @@ async function rawSearch(query: string, maxResults = 5): Promise<RawSearchItem[]
 }
 
 /** 深度抓取单个目标网页正文并截取关键段落 */
-async function deepFetchUrl(url: string, maxLength = 5000): Promise<{ title: string; url: string; date: string; content: string } | null> {
+async function deepFetchUrl(
+  url: string,
+  maxLength = 5000
+): Promise<{ title: string; url: string; date: string; content: string } | null> {
   try {
     const res = await safeFetchUrl(url, {
       headers: {
@@ -397,6 +654,11 @@ export const deepSearchTool = createTool({
       .array(z.string())
       .optional()
       .describe('可选：指定需要深入调研的 2~3 个具体子查询/方向。若不提供将自动多角度推演'),
+    time_range: z
+      .enum(['week', 'month', 'year', 'all'])
+      .optional()
+      .default('year')
+      .describe('深度调研的时间跨度范围：week=近一周，month=近一月，year=近一年（默认），all=全量历史'),
     maxDeepFetch: z
       .number()
       .optional()
@@ -404,24 +666,26 @@ export const deepSearchTool = createTool({
       .describe('最多深度抓取并研读的权威网页数量，默认 3 篇'),
   }),
   outputSchema: z.string().describe('DeepSearch 汇编生成的多维度深度研究素材与权威抓取正文'),
-  execute: async ({ topic, subQueries, maxDeepFetch = 3 }) => {
+  execute: async ({ topic, subQueries, time_range = 'year', maxDeepFetch = 3 }) => {
     const currentYear = new Date().getFullYear();
 
-    // 1. 确定多角度子查询
-    const queries = (subQueries && subQueries.length > 0)
-      ? subQueries.slice(0, 3)
-      : [
-          `${topic} 最新进展 官方文档 ${currentYear}`,
-          `${topic} 核心原理 架构实现`,
-          `${topic} 优缺点 最佳实践 方案对比`,
-        ];
+    // 1. 确定多角度子查询（主动嵌入当前年份与最新维度，防止搜到历史老方案）
+    const queries =
+      subQueries && subQueries.length > 0
+        ? subQueries.slice(0, 3)
+        : [
+            `${topic} 最新进展 官方公告 ${currentYear}年`,
+            `${topic} 核心原理 架构实现 最佳实践`,
+            `${topic} 最新现状 方案对比 优缺点 ${currentYear}`,
+          ];
 
-    console.log(`🔍 [DeepSearch] 正在针对 "${topic}" 展开多维研究，子查询:`, queries);
+    console.log(
+      `🔍 [DeepSearch] 正在针对 "${topic}" 展开多维研究 (时间范围: ${time_range})，子查询:`,
+      queries
+    );
 
     // 2. 并发执行多源检索
-    const searchResults = await Promise.all(
-      queries.map((q) => rawSearch(q, 4))
-    );
+    const searchResults = await Promise.all(queries.map((q) => rawSearch(q, 4, time_range)));
 
     // 3. 聚合检索结果并按 URL 去重
     const allItems: RawSearchItem[] = [];
@@ -441,19 +705,24 @@ export const deepSearchTool = createTool({
       return `[DeepSearch] 未能通过子查询获取到与 "${topic}" 相关的有效网页线索，请尝试更换关键词。`;
     }
 
-    // 4. 挑选最具价值的前 N 个网页进行深度全文抓取 (Deep Fetch)
-    const targetUrls = allItems.slice(0, maxDeepFetch).map((item) => item.url);
+    // 4. 时效优先排序：有较新发布日期的页面优先作为深度抓取研读对象
+    const sortedItems = [...allItems].sort((a, b) => {
+      const dateA = a.publishedDate ? new Date(a.publishedDate).getTime() : 0;
+      const dateB = b.publishedDate ? new Date(b.publishedDate).getTime() : 0;
+      return dateB - dateA;
+    });
+
+    // 5. 挑选最具价值的前 N 个网页进行深度全文抓取 (Deep Fetch)
+    const targetUrls = sortedItems.slice(0, maxDeepFetch).map((item) => item.url);
     console.log(`📖 [DeepSearch] 正在深度抓取并研读 ${targetUrls.length} 个核心权威网页...`);
 
-    const fetchedPages = await Promise.all(
-      targetUrls.map((url) => deepFetchUrl(url))
-    );
+    const fetchedPages = await Promise.all(targetUrls.map((url) => deepFetchUrl(url)));
     const validPages = fetchedPages.filter((p): p is NonNullable<typeof p> => p !== null);
 
-    // 5. 组装结构化深度研报素材
+    // 6. 组装结构化深度研报素材
     const reportParts: string[] = [
       `# 🔬 DeepSearch 深度研究素材: "${topic}"`,
-      `> 调研发起时间: ${new Date().toLocaleString('zh-CN')} | 综合检索维度数: ${queries.length} | 深度研读页面: ${validPages.length} 篇\n`,
+      `> 调研发起时间: ${new Date().toLocaleString('zh-CN')} | 时效范围: ${time_range} | 综合检索维度数: ${queries.length} | 深度研读页面: ${validPages.length} 篇\n`,
       `## 📑 一、各维度检索线索概览`,
     ];
 
@@ -464,9 +733,10 @@ export const deepSearchTool = createTool({
         reportParts.push('- *(此维度未搜出有效条目)*');
       } else {
         items.forEach((it) => {
-          const dateTag = it.publishedDate ? ` *(发布: ${it.publishedDate})*` : '';
-          reportParts.push(`- **[${it.title}](${it.url})**${dateTag}`);
-          if (it.snippet) reportParts.push(`  > ${it.snippet.slice(0, 150)}...`);
+          const dateTag = formatPublishDateTag(it.publishedDate);
+          reportParts.push(`- **[${it.title}](${it.url})**`);
+          reportParts.push(`  > ${dateTag}`);
+          if (it.snippet) reportParts.push(`  > 摘要: ${it.snippet.slice(0, 150)}...`);
         });
       }
       reportParts.push('');
