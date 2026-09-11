@@ -57,6 +57,11 @@ import {
   tregTools,
   tregClient,
 } from '../treg/index.js';
+import {
+  readFileTool,
+  readTool,
+  fileTools,
+} from './file-tools.js';
 
 export {
   jiraGetIssueTool,
@@ -105,6 +110,9 @@ export {
   tregListToolsTool,
   tregTools,
   tregClient,
+  readFileTool,
+  readTool,
+  fileTools,
 };
 
 export const tools = {
@@ -140,4 +148,6 @@ export const tools = {
   tregCallTool,
   tregBalanceTool,
   tregListToolsTool,
+  readFileTool,
+  readTool,
 };

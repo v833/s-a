@@ -6,9 +6,14 @@ import {
   defaultTopP,
   defaultRepetitionPenalty,
   defaultFrequencyPenalty,
-  defaultPresencePenalty,
+  defaultPresencePenalty
 } from '../mastra/config.js'
-import { verifyDingTalkSignature, sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js'
+import {
+  verifyDingTalkSignature,
+  sendDingTalkMessage,
+  extractAgentReplyText,
+  formatContextualQuery
+} from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
 import { knowledgeManager } from '../mastra/knowledge/index.js'
@@ -82,7 +87,9 @@ async function handleDingTalkWebhook(
   const senderStaffId = payload.senderStaffId || payload.senderId
   const sessionWebhook = payload.sessionWebhook
 
-  console.log(`\n📩 [DingTalk] 收到来自【${senderNick}】的消息: "${userQuery}" (图片附件数: ${images.length})`)
+  console.log(
+    `\n📩 [DingTalk] 收到来自【${senderNick}】的消息: "${userQuery}" (图片附件数: ${images.length})`
+  )
 
   if (!userQuery && images.length === 0) {
     const emptyReply = buildMarkdownResponse(
@@ -220,7 +227,11 @@ async function handleDingTalkWebhook(
 
       // 获取历史上下文并组装多轮消息列表 (前插当前精确日期时间与发言人昵称，辅助模型把握时效与多人语境)
       const history = sessionManager.getMessages(sessionKey)
-      const contextualUserQuery = formatContextualQuery(userQuery, senderNick, payload.conversationType === '2')
+      const contextualUserQuery = formatContextualQuery(
+        userQuery,
+        senderNick,
+        payload.conversationType === '2'
+      )
 
       let currentUserContent: any = contextualUserQuery
       if (isVisionQuery) {
@@ -228,8 +239,8 @@ async function handleDingTalkWebhook(
           { type: 'text', text: contextualUserQuery },
           ...images.map((img) => ({
             type: 'image',
-            image: img.base64DataUrl,
-          })),
+            image: img.base64DataUrl
+          }))
         ]
       }
 
@@ -240,16 +251,16 @@ async function handleDingTalkWebhook(
           msgtype: 'markdown',
           markdown: {
             title: 'DeepSearch 调研进行中',
-            text: '🔬 **DeepSearch 深度研究进行中...**\n\n正在自动拆解研究维度、并发多源权威检索并深入抓取研读网页全文（预计耗时 15~30 秒），请稍候...',
-          },
+            text: '🔬 **DeepSearch 深度研究进行中...**\n\n正在自动拆解研究维度、并发多源权威检索并深入抓取研读网页全文（预计耗时 15~30 秒），请稍候...'
+          }
         }).catch(() => {})
       } else if (isFengniaoQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
           msgtype: 'markdown',
           markdown: {
             title: '正在进行风鸟企业尽调',
-            text: '🏢 **风鸟企业工商与风险查询中...**\n\n正在调取全国企业信用及工商风险数据库分析中，请稍候...',
-          },
+            text: '🏢 **风鸟企业工商与风险查询中...**\n\n正在调取全国企业信用及工商风险数据库分析中，请稍候...'
+          }
         }).catch(() => {})
       } else if (isDrawQuery && sessionWebhook) {
         sendDingTalkMessage(sessionWebhook, {
@@ -264,17 +275,20 @@ async function handleDingTalkWebhook(
       console.log(
         `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isFengniaoQuery ? '风鸟企业尽调' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
-      const generateResult = await jiraAgent.generate(messages as any, {
-        maxSteps: 10,
-        temperature: defaultTemperature,
-        topP: defaultTopP,
-        modelSettings: {
+      const generateResult = await jiraAgent.generate(
+        messages as any,
+        {
+          maxSteps: 10,
           temperature: defaultTemperature,
           topP: defaultTopP,
-          frequencyPenalty: defaultFrequencyPenalty,
-          presencePenalty: defaultPresencePenalty,
-        },
-      } as any)
+          modelSettings: {
+            temperature: defaultTemperature,
+            topP: defaultTopP,
+            frequencyPenalty: defaultFrequencyPenalty,
+            presencePenalty: defaultPresencePenalty
+          }
+        } as any
+      )
       let replyText = extractAgentReplyText(generateResult)
 
       // 检查是否有生成的钉钉图片资产 (仅限生图意图消费，防并发误吞其他用户的图片资产)
@@ -290,20 +304,20 @@ async function handleDingTalkWebhook(
       }
 
       // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
-      const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim();
+      const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim()
       const historyUserQuery = isVisionQuery
         ? `${contextualUserQuery} [附带图片: ${images.map((i) => i.fileName).join(', ')}]`
-        : contextualUserQuery;
-      sessionManager.appendMessage(sessionKey, { role: 'user', content: historyUserQuery });
-      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText });
+        : contextualUserQuery
+      sessionManager.appendMessage(sessionKey, { role: 'user', content: historyUserQuery })
+      sessionManager.appendMessage(sessionKey, { role: 'assistant', content: cleanHistoryText })
 
       // 全自动静默记录问答到本地 Markdown 知识库
       const recordedQuestion = isVisionQuery
         ? `${userQuery} (用户上传了图片: ${images.map((i) => i.fileName).join(', ')})`
-        : userQuery;
+        : userQuery
       knowledgeManager.recordQA(recordedQuestion, cleanHistoryText).catch((err) => {
-        console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
-      });
+        console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err)
+      })
 
       // 检查是否为拟人化多消息拆分协议 (---SPLIT---)
       if (replyText.includes('---SPLIT---')) {
@@ -311,41 +325,45 @@ async function handleDingTalkWebhook(
           .split(/---SPLIT---/)
           .map((s) => s.trim())
           .filter(Boolean)
-          .slice(0, 4);
+          .slice(0, 4)
 
         if (parts.length > 1) {
-          console.log(`💬 [DingTalk] 检测到拟人化多分条协议，正在顺序弹出 ${parts.length} 条独立消息气泡...`);
-          let startIndex = 0;
+          console.log(
+            `💬 [DingTalk] 检测到拟人化多分条协议，正在顺序弹出 ${parts.length} 条独立消息气泡...`
+          )
+          let startIndex = 0
           if (!isResponded) {
-            isResponded = true;
-            const firstMsg = buildMarkdownResponse(replyTitle, parts[0], senderStaffId);
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify(firstMsg));
-            startIndex = 1;
+            isResponded = true
+            const firstMsg = buildMarkdownResponse(replyTitle, parts[0], senderStaffId)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify(firstMsg))
+            startIndex = 1
           }
 
           if (sessionWebhook) {
             for (let i = startIndex; i < parts.length; i++) {
-              await new Promise((r) => setTimeout(r, 500));
-              const nextMsg = buildMarkdownResponse(replyTitle, parts[i]);
-              await sendDingTalkMessage(sessionWebhook, nextMsg).catch(() => {});
+              await new Promise((r) => setTimeout(r, 500))
+              const nextMsg = buildMarkdownResponse(replyTitle, parts[i])
+              await sendDingTalkMessage(sessionWebhook, nextMsg).catch(() => {})
             }
           }
-          console.log(`✅ [DingTalk] 已成功向【${senderNick}】交付全部 ${parts.length} 条独立气泡！`);
+          console.log(
+            `✅ [DingTalk] 已成功向【${senderNick}】交付全部 ${parts.length} 条独立气泡！`
+          )
         }
       } else {
-        const replyMsg = buildMarkdownResponse(replyTitle, replyText, senderStaffId);
+        const replyMsg = buildMarkdownResponse(replyTitle, replyText, senderStaffId)
 
         // 如果尚未超时且尚未向 HTTP 响应，则直接同步返回
         if (!isResponded) {
-          isResponded = true;
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(replyMsg));
-          console.log(`✅ [DingTalk] 已同步响应【${senderNick}】`);
+          isResponded = true
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify(replyMsg))
+          console.log(`✅ [DingTalk] 已同步响应【${senderNick}】`)
         } else if (sessionWebhook) {
           // 若已超时，通过 sessionWebhook 异步推送回群
-          await sendDingTalkMessage(sessionWebhook, replyMsg);
-          console.log(`✅ [DingTalk] 已通过 sessionWebhook 异步推送回复给【${senderNick}】`);
+          await sendDingTalkMessage(sessionWebhook, replyMsg)
+          console.log(`✅ [DingTalk] 已通过 sessionWebhook 异步推送回复给【${senderNick}】`)
         }
       }
 
@@ -382,8 +400,8 @@ async function handleDingTalkWebhook(
 
   // 启动后台异步处理任务
   const taskPromise = asyncProcess().catch((err) => {
-    console.error('❌ [DingTalk] 异步处理未捕获异常:', err);
-  });
+    console.error('❌ [DingTalk] 异步处理未捕获异常:', err)
+  })
 
   // 等待快速响应 (最多等待 3.5s)，若大模型在 3.5s 内返回则直接 HTTP 同步回复；
   // 若耗时超过 3.5s 则立即向钉钉返回 HTTP empty 释放连接，大模型在后台继续执行并通过 sessionWebhook 异步推送
@@ -392,15 +410,17 @@ async function handleDingTalkWebhook(
     new Promise<void>((resolve) => {
       setTimeout(() => {
         if (!isResponded) {
-          isResponded = true;
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ msgtype: 'empty' }));
-          console.log(`⏳ [DingTalk] 响应耗时超过 3.5s，已向 HTTP 回复 empty，切入 sessionWebhook 后台异步推送模式`);
+          isResponded = true
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ msgtype: 'empty' }))
+          console.log(
+            `⏳ [DingTalk] 响应耗时超过 3.5s，已向 HTTP 回复 empty，切入 sessionWebhook 后台异步推送模式`
+          )
         }
-        resolve();
-      }, 3500);
-    }),
-  ]);
+        resolve()
+      }, 3500)
+    })
+  ])
 }
 
 /**
