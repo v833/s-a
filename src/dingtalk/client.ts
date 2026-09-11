@@ -137,3 +137,80 @@ export function formatContextualQuery(userQuery: string, senderNick?: string, is
   }
   return `[${dateStr}]: ${userQuery}`;
 }
+
+/**
+ * 模型推理执行性能指标与 Token 消耗统计
+ */
+export interface ExecutionMetrics {
+  durationMs: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  tokensPerSecond: number;
+}
+
+/**
+ * 从 Mastra/AI-SDK 推理结果中提取性能指标与 Token 统计
+ */
+export function extractExecutionMetrics(generateResult: any, durationMs: number): ExecutionMetrics {
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let totalTokens = 0;
+
+  if (generateResult?.usage) {
+    const u = generateResult.usage;
+    promptTokens = Number(u.promptTokens ?? u.prompt_tokens ?? u.inputTokens ?? u.input_tokens ?? 0) || 0;
+    completionTokens = Number(u.completionTokens ?? u.completion_tokens ?? u.outputTokens ?? u.output_tokens ?? 0) || 0;
+    totalTokens = Number(u.totalTokens ?? u.total_tokens ?? 0) || 0;
+  }
+
+  // 若最外层 usage 为空或 0，回退检查 steps 中的累加 (多步工具调用场景)
+  if (totalTokens === 0 && Array.isArray(generateResult?.steps) && generateResult.steps.length > 0) {
+    for (const step of generateResult.steps) {
+      if (step?.usage) {
+        const su = step.usage;
+        promptTokens += Number(su.promptTokens ?? su.prompt_tokens ?? su.inputTokens ?? su.input_tokens ?? 0) || 0;
+        completionTokens += Number(su.completionTokens ?? su.completion_tokens ?? su.outputTokens ?? su.output_tokens ?? 0) || 0;
+        totalTokens += Number(su.totalTokens ?? su.total_tokens ?? 0) || 0;
+      }
+    }
+  }
+
+  if (totalTokens === 0 && (promptTokens > 0 || completionTokens > 0)) {
+    totalTokens = promptTokens + completionTokens;
+  }
+
+  const durationSec = durationMs / 1000;
+  let tokensPerSecond = 0;
+  if (durationSec > 0) {
+    // 优先使用 completionTokens 计算输出生成速率，若无输出统计则使用 totalTokens
+    const targetTokens = completionTokens > 0 ? completionTokens : totalTokens;
+    tokensPerSecond = Number((targetTokens / durationSec).toFixed(1));
+  }
+
+  return {
+    durationMs,
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    tokensPerSecond,
+  };
+}
+
+/**
+ * 构造消息底部的性能指标信息栏 (耗时 / Token 消耗 / 生成速率)
+ */
+export function formatMetricsFooter(metrics: ExecutionMetrics): string {
+  const durationText = `${(metrics.durationMs / 1000).toFixed(2)}s`;
+
+  if (metrics.totalTokens > 0) {
+    const tokenDetail =
+      metrics.promptTokens > 0 || metrics.completionTokens > 0
+        ? ` (输入 ${metrics.promptTokens} / 输出 ${metrics.completionTokens})`
+        : '';
+    const speedText = `${metrics.tokensPerSecond.toFixed(1)} tokens/s`;
+    return `\n\n---\n⏱️ **耗时**: ${durationText} ｜ 🪙 **Token**: ${metrics.totalTokens}${tokenDetail} ｜ ⚡ **速率**: ${speedText}`;
+  }
+
+  return `\n\n---\n⏱️ **耗时**: ${durationText}`;
+}

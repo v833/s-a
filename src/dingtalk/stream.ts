@@ -8,7 +8,13 @@ import {
   defaultFrequencyPenalty,
   defaultPresencePenalty,
 } from '../mastra/config.js';
-import { sendDingTalkMessage, extractAgentReplyText, formatContextualQuery } from './client.js';
+import {
+  sendDingTalkMessage,
+  extractAgentReplyText,
+  formatContextualQuery,
+  extractExecutionMetrics,
+  formatMetricsFooter,
+} from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
 import { sendDingTalkImage } from './media.js';
@@ -276,6 +282,7 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     }
 
     console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX社区' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
+    const startTime = Date.now();
     const generateResult = await jiraAgent.generate(messages as any, {
       maxSteps: 10,
       temperature: defaultTemperature,
@@ -287,7 +294,14 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
         presencePenalty: defaultPresencePenalty,
       },
     } as any);
+    const durationMs = Date.now() - startTime;
     let replyText = extractAgentReplyText(generateResult);
+    const metrics = extractExecutionMetrics(generateResult, durationMs);
+    const metricsFooter = formatMetricsFooter(metrics);
+
+    console.log(
+      `📊 [Stream] 推理完成 | 耗时: ${(durationMs / 1000).toFixed(2)}s | Token: ${metrics.totalTokens} (输入: ${metrics.promptTokens}, 输出: ${metrics.completionTokens}) | 速率: ${metrics.tokensPerSecond} tokens/s`
+    );
 
     // 检查是否有生成的钉钉图片资产 (仅限生图意图消费，防并发误吞其他用户的图片资产)
     const pendingImage = isDrawQuery ? imageGenerator.popPendingImage() : undefined;
@@ -301,7 +315,7 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       replyText = `${replyText}\n\n![${pendingImage?.prompt || 'AI 生成图片'}](${imageRenderUrl})\n`;
     }
 
-    // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记与隐藏注释)
+    // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记与隐藏注释，保持上下文纯净)
     const cleanHistoryText = replyText
       .replace(/---SPLIT---/g, '\n\n')
       .replace(/<!--\s*DINGTALK_IMAGE_[^>]*-->/g, '')
@@ -320,10 +334,13 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
     });
 
+    // 组合给用户的交付内容 (正文 + 性能指标统计)
+    const deliverText = `${replyText}${metricsFooter}`;
+
     // 调用流式渲染引擎输出单篇 Markdown 卡片 (内嵌图片，无重复第二条大图)
     await renderDingTalkStreamingResponse({
       payload,
-      fullText: replyText,
+      fullText: deliverText,
       senderStaffId,
       title: replyTitle,
     });

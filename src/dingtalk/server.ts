@@ -12,7 +12,9 @@ import {
   verifyDingTalkSignature,
   sendDingTalkMessage,
   extractAgentReplyText,
-  formatContextualQuery
+  formatContextualQuery,
+  extractExecutionMetrics,
+  formatMetricsFooter
 } from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
@@ -275,6 +277,7 @@ async function handleDingTalkWebhook(
       console.log(
         `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isFengniaoQuery ? '风鸟企业尽调' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
+      const startTime = Date.now()
       const generateResult = await jiraAgent.generate(
         messages as any,
         {
@@ -289,7 +292,14 @@ async function handleDingTalkWebhook(
           }
         } as any
       )
+      const durationMs = Date.now() - startTime
       let replyText = extractAgentReplyText(generateResult)
+      const metrics = extractExecutionMetrics(generateResult, durationMs)
+      const metricsFooter = formatMetricsFooter(metrics)
+
+      console.log(
+        `📊 [DingTalk] 推理完成 | 耗时: ${(durationMs / 1000).toFixed(2)}s | Token: ${metrics.totalTokens} (输入: ${metrics.promptTokens}, 输出: ${metrics.completionTokens}) | 速率: ${metrics.tokensPerSecond} tokens/s`
+      )
 
       // 检查是否有生成的钉钉图片资产 (仅限生图意图消费，防并发误吞其他用户的图片资产)
       const pendingImage = isDrawQuery ? imageGenerator.popPendingImage() : undefined
@@ -303,7 +313,7 @@ async function handleDingTalkWebhook(
         replyText = `${replyText}\n\n![${pendingImage?.prompt || 'AI 生成图片'}](${targetPicUrl})\n`
       }
 
-      // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记)
+      // 追加记录当前轮对话到会话历史 (统一清理 split 分隔标记，保持上下文纯净)
       const cleanHistoryText = replyText.replace(/---SPLIT---/g, '\n\n').trim()
       const historyUserQuery = isVisionQuery
         ? `${contextualUserQuery} [附带图片: ${images.map((i) => i.fileName).join(', ')}]`
@@ -319,9 +329,12 @@ async function handleDingTalkWebhook(
         console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err)
       })
 
+      // 组合交付给用户的消息文本 (正文 + 性能指标)
+      const deliverText = `${replyText}${metricsFooter}`
+
       // 检查是否为拟人化多消息拆分协议 (---SPLIT---)
-      if (replyText.includes('---SPLIT---')) {
-        const parts = replyText
+      if (deliverText.includes('---SPLIT---')) {
+        const parts = deliverText
           .split(/---SPLIT---/)
           .map((s) => s.trim())
           .filter(Boolean)
@@ -352,7 +365,7 @@ async function handleDingTalkWebhook(
           )
         }
       } else {
-        const replyMsg = buildMarkdownResponse(replyTitle, replyText, senderStaffId)
+        const replyMsg = buildMarkdownResponse(replyTitle, deliverText, senderStaffId)
 
         // 如果尚未超时且尚未向 HTTP 响应，则直接同步返回
         if (!isResponded) {
