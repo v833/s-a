@@ -243,23 +243,57 @@ export async function extractDingTalkImagesAndQuery(
   const downloadCodes = new Set<string>();
   const imageUrls = new Set<string>();
 
-  // 1. 提取原始文本
+  // 1. 提取原始文本 (全面覆盖 text.content、content 字符串、content.text、语音 recognition、文件 fileName、卡片 title 等)
   let rawText = payload.text?.content || '';
+  if (!rawText && typeof payload.content === 'string') {
+    rawText = payload.content;
+  }
+  const contentObj = (typeof payload.content === 'object' && payload.content !== null ? payload.content : {}) as any;
+  if (!rawText && contentObj.text) {
+    rawText = contentObj.text;
+  }
+  if (!rawText && contentObj.content && typeof contentObj.content === 'string') {
+    rawText = contentObj.content;
+  }
+  if (!rawText && contentObj.recognition) {
+    // 钉钉语音消息识别结果 (msgtype: audio)
+    rawText = contentObj.recognition;
+  }
+  if (!rawText && contentObj.fileName) {
+    // 钉钉文件/附件消息 (msgtype: file)
+    rawText = `[收到文件: ${contentObj.fileName}]`;
+  }
+  if (!rawText && contentObj.title) {
+    rawText = contentObj.title;
+  }
 
-  // 2. 检查 payload.content 中的各类字段
-  const contentObj = (payload.content || {}) as any;
+  // 2. 检查 payload.content 中的各类图片字段
   if (contentObj.downloadCode) downloadCodes.add(contentObj.downloadCode);
   if (contentObj.pictureDownloadCode) downloadCodes.add(contentObj.pictureDownloadCode);
 
   // 检查 richText 富文本结构
   if (Array.isArray(contentObj.richText)) {
+    const richTextSegments: string[] = [];
     for (const item of contentObj.richText) {
       if (item.downloadCode) downloadCodes.add(item.downloadCode);
       if (item.pictureDownloadCode) downloadCodes.add(item.pictureDownloadCode);
-      if (item.type === 'text' && item.text) {
-        if (!rawText.includes(item.text)) {
-          rawText = rawText ? `${rawText} ${item.text}` : item.text;
-        }
+      if (item.pictureUrl) imageUrls.add(item.pictureUrl);
+      if (item.picUrl) imageUrls.add(item.picUrl);
+
+      // 提取所有文本片段 (兼容包含或不包含 type 属性的结构)
+      if (typeof item.text === 'string' && item.text) {
+        richTextSegments.push(item.text);
+      } else if (typeof item.content === 'string' && item.content) {
+        richTextSegments.push(item.content);
+      }
+    }
+
+    if (richTextSegments.length > 0) {
+      const combinedRichText = richTextSegments.join(' ').trim();
+      if (!rawText) {
+        rawText = combinedRichText;
+      } else if (!rawText.includes(combinedRichText)) {
+        rawText = `${rawText} ${combinedRichText}`;
       }
     }
   }
@@ -348,6 +382,7 @@ export async function extractDingTalkImagesAndQuery(
   // 6. 清理并归一化 userQuery
   let cleanedQuery = rawText
     .replace(/!\[.*?\]\((https?:\/\/[^\s\)]+)\)/g, '') // 移除 markdown 图片标记
+    .replace(/^@\S+\s*/g, '') // 移除开头的 @机器人 标记 (如 @小钉、@机器人)
     .trim();
 
   // 若用户仅发送了图片而没有文字输入，或输入仅为默认标记如 "[图片]"

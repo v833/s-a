@@ -107,6 +107,7 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
   console.log(`\n📩 [Stream] 收到来自【${senderNick}】的消息: "${userQuery}" (图片附件数: ${images.length})`);
 
   if (!userQuery && images.length === 0) {
+    console.log(`ℹ️ [Stream] 收到空消息 (用户未输入文字或非文本消息类型): msgtype=${payload.msgtype}, text=${JSON.stringify(payload.text || {})}, content=${JSON.stringify(payload.content || {})}`);
     if (sessionWebhook) {
       await sendDingTalkMessage(sessionWebhook, {
         msgtype: 'markdown',
