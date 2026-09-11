@@ -60,6 +60,9 @@ import {
 import {
   readFileTool,
   readTool,
+  listFilesTool,
+  searchCodeTool,
+  gitStatusTool,
   fileTools,
 } from './file-tools.js';
 
@@ -112,6 +115,9 @@ export {
   tregClient,
   readFileTool,
   readTool,
+  listFilesTool,
+  searchCodeTool,
+  gitStatusTool,
   fileTools,
 };
 
@@ -150,4 +156,7 @@ export const tools = {
   tregListToolsTool,
   readFileTool,
   readTool,
+  listFilesTool,
+  searchCodeTool,
+  gitStatusTool,
 };
