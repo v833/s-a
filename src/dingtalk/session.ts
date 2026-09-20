@@ -2,7 +2,7 @@
  * 钉钉多轮对话上下文会话管理器 (In-Memory Session Manager)
  * 
  * 核心特性:
- * 1. 自动隔离: 群聊按 (群ID + 用户ID) 独立隔离上下文，单聊按 (会话ID/用户ID) 隔离。
+ * 1. 作用域管理: 群聊按群ID共享上下文（支持多人协作追问），单聊按用户ID独立隔离。
  * 2. 滑动窗口: 保留最近 N 轮对话历史（默认 12 条/6轮），避免 Token 膨胀。
  * 3. TTL 自动过期: 超过 30 分钟无新交互自动清理，杜绝内存泄漏。
  * 4. 快捷指令: 支持 /clear 或 /reset 一键重置会话。
@@ -111,16 +111,16 @@ export class SessionManager {
 
   /**
    * 根据钉钉回调 Payload 提取精准的 Session Key
-   * - 群聊 (conversationType === '2'): group:${conversationId}:${senderStaffId}，群内按用户精准隔离，保证多人并发提问互不串扰
+   * - 群聊 (conversationType === '2'): group:${conversationId}，全群共享上下文，支持群成员协同多轮追问
    * - 单聊 (conversationType === '1'): user:${senderStaffId || senderId}，按用户独立隔离
    */
   public getSessionKey(payload: DingTalkCallbackPayload): string {
-    const uid = payload.senderStaffId || payload.senderId || payload.conversationId || 'anonymous-user';
     if (payload.conversationType === '2') {
       const cid = payload.conversationId || 'default-group';
-      return `group:${cid}:${uid}`;
+      return `group:${cid}`;
     }
 
+    const uid = payload.senderStaffId || payload.senderId || payload.conversationId || 'anonymous-user';
     return `user:${uid}`;
   }
 

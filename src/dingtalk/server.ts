@@ -21,6 +21,7 @@ import { sendDingTalkImage } from './media.js'
 import { knowledgeManager } from '../mastra/knowledge/index.js'
 import { imageGenerator } from '../mastra/image/index.js'
 import { extractDingTalkImagesAndQuery } from './vision.js'
+import { handleXSlashCommand } from '../x-monitor/slash-handler.js'
 import type { DingTalkCallbackPayload, DingTalkMarkdownMessage } from './types.js'
 
 dotenv.config()
@@ -180,6 +181,17 @@ async function handleDingTalkWebhook(
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(kbMsg))
     return
+  }
+
+  // 快捷 X (Twitter) 名人动态监听管理指令 (/x 或 /twitter)
+  if (userQuery.startsWith('/x') || userQuery.startsWith('/twitter')) {
+    const xReply = await handleXSlashCommand(userQuery);
+    if (xReply) {
+      const xMsg = buildMarkdownResponse('X 博主监听管理', xReply, senderStaffId);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(xMsg));
+      return;
+    }
   }
 
   // 3. 设置 4 秒快速同步响应超时防护 (钉钉 Webhook 要求 5 秒内返回)

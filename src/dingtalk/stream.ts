@@ -21,6 +21,7 @@ import { sendDingTalkImage } from './media.js';
 import { knowledgeManager } from '../mastra/knowledge/index.js';
 import { imageGenerator } from '../mastra/image/index.js';
 import { extractDingTalkImagesAndQuery } from './vision.js';
+import { handleXSlashCommand } from '../x-monitor/slash-handler.js';
 import type { DingTalkCallbackPayload } from './types.js';
 
 
@@ -206,6 +207,20 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     return;
   }
 
+  // 快捷 X (Twitter) 名人动态监听管理指令 (/x 或 /twitter)
+  if (userQuery.startsWith('/x') || userQuery.startsWith('/twitter')) {
+    const xReply = await handleXSlashCommand(userQuery);
+    if (xReply) {
+      await renderDingTalkStreamingResponse({
+        payload,
+        fullText: xReply,
+        senderStaffId,
+        title: 'X 博主监听管理',
+      });
+      return;
+    }
+  }
+
   try {
     const isVisionQuery = images.length > 0;
     const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery);
@@ -217,6 +232,9 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       userQuery.startsWith('/company') ||
       userQuery.startsWith('/corp') ||
       userQuery.startsWith('/qiye');
+    const isXMonitorQuery =
+      (userQuery.includes('监听') || userQuery.includes('关注')) &&
+      (userQuery.includes('博主') || userQuery.includes('推特') || userQuery.includes('X') || userQuery.includes('x') || userQuery.includes('Twitter'));
     const isDeepSearchQuery =
       userQuery.startsWith('/deepsearch') ||
       userQuery.startsWith('/deep') ||
@@ -238,6 +256,7 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     if (isVisionQuery) replyTitle = '图像视觉理解回复';
     else if (isDeepSearchQuery) replyTitle = 'DeepSearch 深度研究报告';
     else if (isFengniaoQuery) replyTitle = '风鸟企业尽调回复';
+    else if (isXMonitorQuery) replyTitle = 'X 博主动态管理回复';
     else if (isJiraQuery) replyTitle = 'Jira 研发管理回复';
     else if (isAmapQuery) replyTitle = '高德地图服务回复';
     else if (isV2EXQuery) replyTitle = 'V2EX 社区速递回复';

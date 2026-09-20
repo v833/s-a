@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 项目本地工程与文件开发闭环工具集
  * 提供：
  * 1. readFileTool: 读取指定文件内容与代码行切片
@@ -14,6 +14,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+
+import os from 'node:os';
 
 /**
  * 默认忽略的高容量或编译产物目录
@@ -42,6 +44,81 @@ const BINARY_EXTENSIONS = new Set([
   '.mp3', '.mp4', '.mov', '.avi'
 ]);
 
+export interface AllowedDirectoryRoot {
+  label: string;
+  rootPath: string;
+  aliases: string[];
+}
+
+/**
+ * 获取所有允许被工具操作的安全根目录列表
+ * 包含：当前 s-a 工程目录、本机 WorkBuddy 工作区与配置数据目录
+ */
+export function getAllowedRoots(): AllowedDirectoryRoot[] {
+  const home = os.homedir();
+  const appData = process.env.APPDATA || '';
+  const localAppData = process.env.LOCALAPPDATA || '';
+
+  const roots: AllowedDirectoryRoot[] = [
+    {
+      label: 's-a',
+      rootPath: path.resolve(process.cwd()),
+      aliases: ['s-a', '.', './'],
+    },
+    {
+      label: 'WorkBuddy-Workspace',
+      rootPath: path.resolve(home, 'WorkBuddy AI'),
+      aliases: ['workbuddy', 'workbuddy ai', 'workbuddy-workspace', '~/workbuddy ai'],
+    },
+    {
+      label: 'WorkBuddy-Core',
+      rootPath: path.resolve(home, '.workbuddy-ai'),
+      aliases: ['.workbuddy-ai', 'workbuddy-ai', '~/.workbuddy-ai'],
+    },
+    {
+      label: 'WorkBuddy-Home',
+      rootPath: path.resolve(home, '.workbuddy'),
+      aliases: ['.workbuddy', '~/.workbuddy'],
+    },
+    {
+      label: 'WorkBuddy-Source',
+      rootPath: path.resolve('D:\\workBuddy\\source'),
+      aliases: ['workbuddy-source', 'workbuddy-src', 'workbuddy/source', 'workbuddy_source', 'source', 'd:/workbuddy/source'],
+    },
+    {
+      label: 'WorkBuddy-App',
+      rootPath: path.resolve('D:\\workBuddy'),
+      aliases: ['workbuddy-app', 'workbuddy-bin', 'd:/workbuddy', 'd:\\workbuddy'],
+    },
+  ];
+
+  if (appData) {
+    roots.push({
+      label: 'WorkBuddy-Roaming',
+      rootPath: path.resolve(appData, 'WorkBuddy AI'),
+      aliases: ['workbuddy-roaming'],
+    });
+  }
+
+  if (localAppData) {
+    roots.push({
+      label: 'WorkBuddy-LocalAppData',
+      rootPath: path.resolve(localAppData, 'workbuddy-ai'),
+      aliases: ['workbuddy-localappdata'],
+    });
+  }
+
+  return roots;
+}
+
+/**
+ * 判断指定路径是否严格位于允许的父根目录内
+ */
+function isPathInside(childPath: string, parentRoot: string): boolean {
+  const rel = path.relative(parentRoot, childPath);
+  return !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 /**
  * 获取项目根目录 (s-a 根目录)
  */
@@ -50,25 +127,111 @@ function getProjectRoot(): string {
 }
 
 /**
- * 安全解析并校验目标路径在 s-a 根目录下
+ * 安全解析并校验目标路径在 s-a 或本机 WorkBuddy 目录下
  */
-function resolveSafePath(inputPath: string): { safePath: string; relativePath: string; error?: string } {
-  const rootDir = getProjectRoot();
+export function resolveSafePath(inputPath: string): {
+  safePath: string;
+  relativePath: string;
+  matchedRoot?: AllowedDirectoryRoot;
+  error?: string;
+} {
+  const roots = getAllowedRoots();
   const normalizedInput = (inputPath || '.').trim();
-  const resolved = path.isAbsolute(normalizedInput)
-    ? path.resolve(normalizedInput)
-    : path.resolve(rootDir, normalizedInput);
 
-  const relative = path.relative(rootDir, resolved);
-  if (relative.startsWith('..') && !path.isAbsolute(relative)) {
+  // 1. 处理波浪号 ~ 展开
+  let expandedPath = normalizedInput;
+  if (expandedPath === '~' || expandedPath.startsWith('~/') || expandedPath.startsWith('~\\')) {
+    expandedPath = path.join(os.homedir(), expandedPath.slice(1));
+  }
+
+  // 2. 处理特定别名前缀
+  const lowerInput = expandedPath.toLowerCase().replace(/\\/g, '/');
+  for (const root of roots) {
+    for (const alias of root.aliases) {
+      const cleanAlias = alias.toLowerCase().replace(/\\/g, '/');
+      if (lowerInput === cleanAlias) {
+        return {
+          safePath: root.rootPath,
+          relativePath: `[${root.label}] .`,
+          matchedRoot: root,
+        };
+      }
+      if (lowerInput.startsWith(`${cleanAlias}/`)) {
+        const sub = expandedPath.slice(alias.length + 1);
+        const resolved = path.resolve(root.rootPath, sub);
+        if (isPathInside(resolved, root.rootPath)) {
+          const rel = path.relative(root.rootPath, resolved).replace(/\\/g, '/');
+          return {
+            safePath: resolved,
+            relativePath: `[${root.label}] ${rel || '.'}`,
+            matchedRoot: root,
+          };
+        }
+      }
+    }
+  }
+
+  // 3. 处理绝对路径
+  if (path.isAbsolute(expandedPath)) {
+    const resolved = path.resolve(expandedPath);
+    for (const root of roots) {
+      if (isPathInside(resolved, root.rootPath)) {
+        const rel = path.relative(root.rootPath, resolved).replace(/\\/g, '/');
+        return {
+          safePath: resolved,
+          relativePath: `[${root.label}] ${rel || '.'}`,
+          matchedRoot: root,
+        };
+      }
+    }
     return {
       safePath: resolved,
-      relativePath: relative,
-      error: `[安全限制] 仅允许操作 s-a 项目目录下的文件与路径，目标 "${inputPath}" 超出项目范围。`,
+      relativePath: expandedPath,
+      error: `[安全限制] 仅允许操作 s-a 项目目录与本机 WorkBuddy 目录（WorkBuddy AI、.workbuddy-ai 等），目标 "${inputPath}" 超出允许范围。`,
     };
   }
 
-  return { safePath: resolved, relativePath: relative || '.' };
+  // 4. 相对路径处理
+  const defaultProjectRoot = roots[0];
+  const projectResolved = path.resolve(defaultProjectRoot.rootPath, expandedPath);
+
+  if (isPathInside(projectResolved, defaultProjectRoot.rootPath)) {
+    if (fs.existsSync(projectResolved)) {
+      const rel = path.relative(defaultProjectRoot.rootPath, projectResolved).replace(/\\/g, '/');
+      return {
+        safePath: projectResolved,
+        relativePath: `[${defaultProjectRoot.label}] ${rel || '.'}`,
+        matchedRoot: defaultProjectRoot,
+      };
+    }
+
+    // 若在 s-a 下不存在但在 WorkBuddy 目录下存在同名路径，智能匹配
+    for (let i = 1; i < roots.length; i++) {
+      const candidateRoot = roots[i];
+      const candidateResolved = path.resolve(candidateRoot.rootPath, expandedPath);
+      if (fs.existsSync(candidateResolved) && isPathInside(candidateResolved, candidateRoot.rootPath)) {
+        const rel = path.relative(candidateRoot.rootPath, candidateResolved).replace(/\\/g, '/');
+        return {
+          safePath: candidateResolved,
+          relativePath: `[${candidateRoot.label}] ${rel || '.'}`,
+          matchedRoot: candidateRoot,
+        };
+      }
+    }
+
+    const rel = path.relative(defaultProjectRoot.rootPath, projectResolved).replace(/\\/g, '/');
+    return {
+      safePath: projectResolved,
+      relativePath: `[${defaultProjectRoot.label}] ${rel || '.'}`,
+      matchedRoot: defaultProjectRoot,
+    };
+  }
+
+  return {
+    safePath: projectResolved,
+    relativePath: expandedPath,
+    error: `[安全限制] 目标路径 "${inputPath}" 解析后超出允许的 s-a 及 WorkBuddy 目录范围。`,
+  };
 }
 
 /**
@@ -86,11 +249,11 @@ function formatFileSize(bytes: number): string {
 export const readFileTool = createTool({
   id: 'read_file',
   description:
-    '读取当前项目（s-a 目录）下的指定文本或代码文件内容。支持相对路径（如 "src/index.ts", "package.json", "data/knowledge/INDEX.md"）或绝对路径。支持按起始行号与结束行号精确切片读取。',
+    '读取当前项目（s-a 目录）或本机 WorkBuddy 目录（如 WorkBuddy AI, .workbuddy-ai）下的指定文本或代码文件内容。支持相对路径或绝对路径。支持按起始行号与结束行号精确切片读取。',
   inputSchema: z.object({
     filePath: z
       .string()
-      .describe('要读取的文件相对路径或绝对路径，例如: "src/dingtalk/stream.ts", "package.json", "data/knowledge/INDEX.md"'),
+      .describe('要读取的文件相对路径或绝对路径，例如: "src/dingtalk/stream.ts", "package.json", "WorkBuddy AI/...", ".workbuddy-ai/..."'),
     startLine: z
       .number()
       .optional()
@@ -159,17 +322,17 @@ export const readTool = readFileTool;
 export const listFilesTool = createTool({
   id: 'list_files',
   description:
-    '列出当前项目（s-a 目录）下的目录结构与文件列表。支持按子目录浏览（如 "src", "data/knowledge"）以及按文件名模式过滤（如 "*.ts", "stream", "config"）。',
+    '列出当前项目（s-a 目录）或本机 WorkBuddy 目录（如 WorkBuddy AI, .workbuddy-ai 等）下的目录结构与文件列表。支持按子目录浏览以及按文件名模式过滤。',
   inputSchema: z.object({
     directoryPath: z
       .string()
       .optional()
       .default('.')
-      .describe('要浏览的相对目录路径，默认为根目录 "."，例如: "src", "src/mastra", "data"'),
+      .describe('要浏览的相对目录路径或别名，默认为根目录 "."，例如: "src", "WorkBuddy AI", ".workbuddy-ai", "skills"'),
     pattern: z
       .string()
       .optional()
-      .describe('可选的文件名过滤模式或关键词，例如: "stream", "*.ts", "config"'),
+      .describe('可选的文件名过滤模式或关键词，例如: "stream", "*.ts", "config", "workbuddy"'),
     maxDepth: z
       .number()
       .optional()
@@ -184,11 +347,11 @@ export const listFilesTool = createTool({
   outputSchema: z.string().describe('目录结构列表 Markdown'),
   execute: async ({ directoryPath = '.', pattern, maxDepth = 3, maxResults = 80 }) => {
     try {
-      const { safePath, relativePath, error } = resolveSafePath(directoryPath);
+      const { safePath, relativePath, matchedRoot, error } = resolveSafePath(directoryPath);
       if (error) return error;
 
       if (!fs.existsSync(safePath)) {
-        return `[查看失败] 目录不存在: "${directoryPath}"`;
+        return `[查看失败] 目录不存在: "${directoryPath}" (解析路径: ${safePath})`;
       }
 
       const rootStat = fs.statSync(safePath);
@@ -196,7 +359,8 @@ export const listFilesTool = createTool({
         return `[查看失败] 目标路径不是有效目录: "${directoryPath}"`;
       }
 
-      const rootDir = getProjectRoot();
+      const rootDir = matchedRoot ? matchedRoot.rootPath : safePath;
+      const rootPrefix = matchedRoot ? `[${matchedRoot.label}] ` : '';
       const results: Array<{ relPath: string; isDir: boolean; size: number }> = [];
 
       function walk(currentDir: string, currentDepth: number) {
@@ -222,11 +386,11 @@ export const listFilesTool = createTool({
           if (IGNORED_DIRS.has(name)) continue;
 
           const fullPath = path.join(currentDir, name);
-          const relToProject = path.relative(rootDir, fullPath).replace(/\\/g, '/');
+          const relToRoot = path.relative(rootDir, fullPath).replace(/\\/g, '/');
 
           if (entry.isDirectory()) {
             if (!pattern || name.toLowerCase().includes(pattern.toLowerCase())) {
-              results.push({ relPath: relToProject, isDir: true, size: 0 });
+              results.push({ relPath: `${rootPrefix}${relToRoot}`, isDir: true, size: 0 });
             }
             walk(fullPath, currentDepth + 1);
           } else if (entry.isFile()) {
@@ -240,7 +404,7 @@ export const listFilesTool = createTool({
               try {
                 size = fs.statSync(fullPath).size;
               } catch {}
-              results.push({ relPath: relToProject, isDir: false, size });
+              results.push({ relPath: `${rootPrefix}${relToRoot}`, isDir: false, size });
             }
           }
         }
@@ -253,7 +417,7 @@ export const listFilesTool = createTool({
       }
 
       const lines: string[] = [
-        `### 📁 项目目录结构: \`${relativePath}\` (共检索到 ${results.length} 项${results.length >= maxResults ? '，已达到上限' : ''})\n`,
+        `### 📁 目录结构: \`${relativePath}\` (共检索到 ${results.length} 项${results.length >= maxResults ? '，已达到上限' : ''})\n`,
       ];
 
       for (const item of results) {
@@ -277,11 +441,11 @@ export const listFilesTool = createTool({
 export const searchCodeTool = createTool({
   id: 'search_code',
   description:
-    '在当前项目（s-a 目录）的源码、配置与文档中进行全文搜索 (Grep)。支持关键词匹配或正则表达式，返回匹配的文件路径、行号及代码上下文。',
+    '在当前项目（s-a 目录）或本机 WorkBuddy 目录中进行全文搜索 (Grep)。支持关键词匹配或正则表达式，返回匹配的文件路径、行号及代码上下文。',
   inputSchema: z.object({
     query: z
       .string()
-      .describe('要搜索的代码片段、函数名、变量名或文本关键词，例如: "processStreamMessage", "sendDingTalkMessage", "JIRA_BASE_URL"'),
+      .describe('要搜索的代码片段、函数名、变量名或文本关键词，例如: "processStreamMessage", "WorkBuddy", "config"'),
     isRegex: z
       .boolean()
       .optional()
@@ -296,7 +460,7 @@ export const searchCodeTool = createTool({
       .string()
       .optional()
       .default('.')
-      .describe('要限定搜索的相对目录，默认为整个项目 "."，例如: "src", "src/mastra"'),
+      .describe('要限定搜索的目录或别名，默认为 "."，可指定 "src", "WorkBuddy AI", ".workbuddy-ai" 等'),
     fileExtensions: z
       .array(z.string())
       .optional()
@@ -317,11 +481,11 @@ export const searchCodeTool = createTool({
     maxMatches = 30,
   }) => {
     try {
-      const { safePath, relativePath, error } = resolveSafePath(directory);
+      const { safePath, relativePath, matchedRoot, error } = resolveSafePath(directory);
       if (error) return error;
 
       if (!fs.existsSync(safePath)) {
-        return `[搜索失败] 目标目录不存在: "${directory}"`;
+        return `[搜索失败] 目标目录不存在: "${directory}" (解析路径: ${safePath})`;
       }
 
       let regex: RegExp;
@@ -332,7 +496,8 @@ export const searchCodeTool = createTool({
         return `[搜索失败] 正则表达式语法错误: ${regexErr?.message || regexErr}`;
       }
 
-      const rootDir = getProjectRoot();
+      const rootDir = matchedRoot ? matchedRoot.rootPath : safePath;
+      const rootPrefix = matchedRoot ? `[${matchedRoot.label}] ` : '';
       const matchedFiles: Array<{
         fileRelPath: string;
         matches: Array<{ lineNum: number; lineContent: string }>;
@@ -387,7 +552,7 @@ export const searchCodeTool = createTool({
 
               if (fileMatches.length > 0) {
                 const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
-                matchedFiles.push({ fileRelPath: relPath, matches: fileMatches });
+                matchedFiles.push({ fileRelPath: `${rootPrefix}${relPath}`, matches: fileMatches });
               }
             } catch {
               // 忽略无法以 utf-8 解码的文件

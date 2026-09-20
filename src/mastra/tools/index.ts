@@ -65,6 +65,12 @@ import {
   gitStatusTool,
   fileTools,
 } from './file-tools.js';
+import {
+  xListMonitoredAccountsTool,
+  xManageMonitoredAccountTool,
+  xCheckCreatorUpdatesTool,
+  xMonitorTools,
+} from './x-monitor-tools.js';
 
 export {
   jiraGetIssueTool,
@@ -119,6 +125,10 @@ export {
   searchCodeTool,
   gitStatusTool,
   fileTools,
+  xListMonitoredAccountsTool,
+  xManageMonitoredAccountTool,
+  xCheckCreatorUpdatesTool,
+  xMonitorTools,
 };
 
 export const tools = {
@@ -159,4 +169,7 @@ export const tools = {
   listFilesTool,
   searchCodeTool,
   gitStatusTool,
+  xListMonitoredAccountsTool,
+  xManageMonitoredAccountTool,
+  xCheckCreatorUpdatesTool,
 };

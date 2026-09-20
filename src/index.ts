@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { startDingTalkBot } from './dingtalk/index.js';
 import { assistantAgent } from './mastra/agents/index.js';
 import { currentModelInfo } from './mastra/config.js';
+import { startXMonitorScheduler, stopXMonitorScheduler } from './x-monitor/index.js';
 
 dotenv.config();
 
@@ -22,18 +23,27 @@ async function main() {
   console.log(`               5) AI 图像生成与钉钉展示 (支持 /draw 指令、本地归档与钉钉媒体库大图直推)`);
   console.log(`               6) V2EX 开发者社区 (支持 /v2ex 指令、热帖浏览、节点探索与回帖深度查看)`);
   console.log(`               7) 风鸟企业工商与尽调 (支持 /fn 指令、工商四维、6大司法风险排查与尽调报告)`);
+  console.log(`               8) X (Twitter) 名人动态与回复监听 (支持定时轮询与钉钉群卡片推送)`);
   console.log(`- 模型提供商 : ${currentModelInfo.provider}`);
   console.log(`- 核心模型名 : ${currentModelInfo.modelName}`);
   console.log(`- 采样参数   : 温度 ${process.env.DEFAULT_MODEL_TEMPERATURE || '0.8'} | Top-p ${process.env.DEFAULT_MODEL_TOP_P || '0.9'} | 重复惩罚 ${process.env.DEFAULT_MODEL_REPETITION_PENALTY || '1.1'}`);
   console.log(`- 网关接口   : ${process.env.OPENAI_BASE_URL || '官方默认'}`);
   console.log('----------------------------------------------------\n');
 
-  // 启动钉钉机器人服务
+  // 1. 启动 X 博主动态定时监听调度器 (可通过 ENABLE_X_MONITOR=false 关闭)
+  if (process.env.ENABLE_X_MONITOR !== 'false') {
+    startXMonitorScheduler();
+  } else {
+    console.log('⏸️ [X Monitor] X 博主动态监听已通过 ENABLE_X_MONITOR=false 禁用');
+  }
+
+  // 2. 启动钉钉机器人服务
   await startDingTalkBot();
 
   // 监听进程退出信号，优雅停机
   const handleShutdown = (signal: string) => {
     console.log(`\n🛑 收到 ${signal} 信号，正在优雅停止 AI 服务...`);
+    stopXMonitorScheduler();
     process.exit(0);
   };
 

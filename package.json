@@ -11,7 +11,10 @@
     "push": "tsx src/dingtalk/send.ts",
     "bot:stream": "tsx src/dingtalk/stream.ts",
     "bot:webhook": "tsx src/dingtalk/server.ts",
-    "test:vision": "tsx scripts/test-vision.ts"
+    "test:vision": "tsx scripts/test-vision.ts",
+    "x:monitor": "tsx src/x-monitor/poller.ts",
+    "x:manage": "tsx src/x-monitor/cli.ts",
+    "x:check": "tsx src/x-monitor/cli.ts check"
   },
   "keywords": [
     "mastra",
