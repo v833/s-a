@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { DingTalkMessage } from './types.js';
+import { verifyCitations } from '../mastra/typesafe/index.js';
 
 /**
  * 计算钉钉 Webhook 签名 (HMAC-SHA256)
@@ -195,6 +196,19 @@ export function extractExecutionMetrics(generateResult: any, durationMs: number)
     totalTokens,
     tokensPerSecond,
   };
+}
+
+/**
+ * 对回复文本做引用校验, 发现问题时返回警示块文本 (追加到交付内容, 不污染正文/历史)
+ * 无引用、校验失败或无需警示时返回 null, 绝不拦截回复
+ */
+export async function appendCitationWarnings(replyText: string, generateResult: any): Promise<string | null> {
+  try {
+    return await verifyCitations(replyText, generateResult);
+  } catch (err: any) {
+    console.warn('⚠️ [Citation] 引用校验异常, 已跳过:', err?.message || err);
+    return null;
+  }
 }
 
 /**

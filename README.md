@@ -130,6 +130,7 @@ pnpm build
 | `/amap <需求>` | `/map` | **高德地图服务** (天气查询、POI搜索、路径导航) | `/amap 从深圳腾讯大厦到深圳机场怎么走` |
 | `/v2ex <分类/ID>` | - | **V2EX 开发者社区速递** (热帖榜单、最新帖子、节点探索与回帖透视) | `/v2ex hot` <br> `/v2ex latest` <br> `/v2ex node python` |
 | `/kb <关键词>` | - | **企业知识库检索** (本地 Markdown 与历史问答语料检索) | `/kb 部署规范` |
+| `/jev <陈述>` | `/typesafe`, `/systemone` | **TypeSafe System One (Jev) 结构化评估** (默认是非判断 noul；`choice` 单选分类、`score` 等级评分) | `/jev 2026年诺贝尔物理学奖已公布` <br> `/jev choice 这个工单该谁处理 \| 研发 \| 运维 \| 产品` <br> `/jev score 这条新闻的可靠性 \| 低 \| 中 \| 高` |
 | `/clear` | `/reset` | **重置上下文会话** (清空当前会话历史记忆) | `/clear` |
 
 ### 🏢 风鸟企业查询 (`/fn`) 详细用法

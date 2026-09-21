@@ -25,6 +25,20 @@ export interface XMediaItem {
   previewUrl?: string;
 }
 
+/** 被回复原推文的上下文 (仅回复推文会填充, 用于展示博主回复的那条推文) */
+export interface XReplyContext {
+  /** 被回复原推文 ID */
+  id: string;
+  /** 被回复原推文全文 */
+  text: string;
+  /** 原推文作者昵称 */
+  authorName?: string;
+  /** 原推文作者 handle (不带 @) */
+  authorHandle?: string;
+  /** 原推文链接 */
+  url: string;
+}
+
 export interface XPostItem {
   id: string;
   text: string;

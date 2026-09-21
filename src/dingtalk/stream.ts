@@ -14,6 +14,7 @@ import {
   formatContextualQuery,
   extractExecutionMetrics,
   formatMetricsFooter,
+  appendCitationWarnings,
 } from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
@@ -22,6 +23,7 @@ import { knowledgeManager } from '../mastra/knowledge/index.js';
 import { imageGenerator } from '../mastra/image/index.js';
 import { extractDingTalkImagesAndQuery } from './vision.js';
 import { handleXSlashCommand } from '../x-monitor/slash-handler.js';
+import { handleJevSlashCommand } from '../mastra/typesafe/slash-handler.js';
 import type { DingTalkCallbackPayload } from './types.js';
 
 
@@ -221,6 +223,20 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
     }
   }
 
+  // 快捷 TypeSafe System One (Jev) 结构化评估指令 (/jev /typesafe /systemone)
+  if (userQuery.startsWith('/jev') || userQuery.startsWith('/typesafe') || userQuery.startsWith('/systemone')) {
+    const jevReply = await handleJevSlashCommand(userQuery);
+    if (jevReply) {
+      await renderDingTalkStreamingResponse({
+        payload,
+        fullText: jevReply,
+        senderStaffId,
+        title: 'TypeSafe Jev 结构化评估',
+      });
+      return;
+    }
+  }
+
   try {
     const isVisionQuery = images.length > 0;
     const isJiraQuery = userQuery.startsWith('/jira') || /[A-Z0-9]+-\d+/.test(userQuery);
@@ -353,8 +369,11 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       console.error('⚠️ [KnowledgeBase] 自动记录问答异常:', err);
     });
 
-    // 组合给用户的交付内容 (正文 + 性能指标统计)
-    const deliverText = `${replyText}${metricsFooter}`;
+    // 引用核验警示 (只追加到交付文本, 不进会话历史/知识库)
+    const citationWarning = await appendCitationWarnings(replyText, generateResult);
+
+    // 组合给用户的交付内容 (正文 + 引用核验警示 + 性能指标统计)
+    const deliverText = `${replyText}${citationWarning ?? ''}${metricsFooter}`;
 
     // 调用流式渲染引擎输出单篇 Markdown 卡片 (内嵌图片，无重复第二条大图)
     await renderDingTalkStreamingResponse({

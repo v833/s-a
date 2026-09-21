@@ -40,13 +40,13 @@ export async function runPollCycle(): Promise<void> {
 /**
  * 启动 X 博主动态后台定时监听调度器
  */
-export function startXMonitorScheduler(intervalMinutes?: number): void {
+export function startXMonitorScheduler(intervalMinutes?: number, skipInitialCheck = false): void {
   if (timer) {
     console.log('⚠️ [X Monitor] 监听调度器已经在运行中。');
     return;
   }
 
-  const interval = intervalMinutes || Math.max(1, Number(process.env.X_MONITOR_INTERVAL_MINUTES) || 5);
+  const interval = intervalMinutes || Math.max(1, Number(process.env.X_MONITOR_INTERVAL_MINUTES) || 30);
   const intervalMs = interval * 60 * 1000;
 
   const accounts = accountManager.getAccounts();
@@ -54,12 +54,14 @@ export function startXMonitorScheduler(intervalMinutes?: number): void {
 
   console.log(`📡 [X Monitor] 正在启动博主动态监听调度器 (已启用 ${enabledCount}/${accounts.length} 位博主，轮询间隔: ${interval} 分钟)...`);
 
-  // 延迟 3 秒执行首次检查，避免与主服务启动时的日志争抢
-  setTimeout(() => {
-    runPollCycle().catch((err) => {
-      console.error('❌ [X Monitor] 初始检查执行失败:', err);
-    });
-  }, 3000);
+  // 延迟 3 秒执行首次检查，避免与主服务启动时的日志争抢 (skipInitialCheck 时跳过，只按定时器轮询)
+  if (!skipInitialCheck) {
+    setTimeout(() => {
+      runPollCycle().catch((err) => {
+        console.error('❌ [X Monitor] 初始检查执行失败:', err);
+      });
+    }, 3000);
+  }
 
   // 定时器周期轮询
   timer = setInterval(runPollCycle, intervalMs);

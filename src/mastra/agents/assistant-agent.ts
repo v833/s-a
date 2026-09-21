@@ -47,6 +47,7 @@ import {
   xListMonitoredAccountsTool,
   xManageMonitoredAccountTool,
   xCheckCreatorUpdatesTool,
+  typeSafeEvaluateTool,
 } from '../tools/index.js'
 
 /**
@@ -362,6 +363,7 @@ Jira 功能是你内置的专职研发子模块。
     xListMonitoredAccountsTool,
     xManageMonitoredAccountTool,
     xCheckCreatorUpdatesTool,
+    typeSafeEvaluateTool,
   }
 })
 

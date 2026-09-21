@@ -6,7 +6,7 @@ import { tregClient } from '../mastra/treg/client.js';
 import { accountManager } from './account-manager.js';
 import { getTweetDisplayImageUrls } from './media-helper.js';
 import { processTweetWithAI } from './translator.js';
-import type { CheckAccountResult, MonitoredAccount, XMonitorState, XPostItem } from './types.js';
+import type { CheckAccountResult, MonitoredAccount, XMonitorState, XPostItem, XReplyContext } from './types.js';
 
 dotenv.config();
 
@@ -59,46 +59,78 @@ export class XMonitorService {
   }
 
   /**
-   * 从 Treg (AnyAPI) 获取指定博主的最新动态（包含推文与回复）
+   * 从 Treg (TikHub) 获取指定博主的最新动态（包含推文与回复）
    */
   public async fetchUserPosts(handle: string, limit = 10): Promise<{ tweets: XPostItem[]; costUsd?: number }> {
     const cleanHandle = handle.replace(/^@/, '').trim();
-    const res = await tregClient.call('anyapi.x.user.posts', {
-      method: 'POST',
-      data: {
-        handle: cleanHandle,
-        limit,
+    const res = await tregClient.call('tikhub.x.user.posts', {
+      queryParams: {
+        screen_name: cleanHandle,
       },
       timeoutMs: 30000,
     });
 
     const tweets: XPostItem[] = [];
-    const rawTweets = res?.output?.data?.tweets || res?.data?.tweets || res?.tweets || [];
+    const userInfo = res?.data?.user;
+    const rawTweets = res?.data?.timeline || res?.output?.data?.tweets || res?.data?.tweets || res?.tweets || [];
 
     if (Array.isArray(rawTweets)) {
-      for (const item of rawTweets) {
-        if (item && item.id) {
+      const sliced = rawTweets.slice(0, limit);
+      for (const item of sliced) {
+        if (item && (item.tweet_id || item.id)) {
+          const tweetId = String(item.tweet_id || item.id);
+          
+          // 解析媒体列表 (支持 photo / video 结构与直接数组)
+          const mediaList: { type?: string; url?: string; previewUrl?: string }[] = [];
+          if (Array.isArray(item.media)) {
+            mediaList.push(...item.media);
+          } else if (item.media && typeof item.media === 'object') {
+            if (Array.isArray(item.media.photo)) {
+              for (const p of item.media.photo) {
+                const imgUrl = p.media_url_https || p.url;
+                if (imgUrl) mediaList.push({ type: 'photo', url: imgUrl, previewUrl: imgUrl });
+              }
+            }
+            if (Array.isArray(item.media.video)) {
+              for (const v of item.media.video) {
+                const vThumb = v.media_url_https || v.url;
+                if (vThumb) mediaList.push({ type: 'video', url: vThumb, previewUrl: vThumb });
+              }
+            }
+          }
+
+          // 时间戳解析
+          let createdUtc = 0;
+          if (item.createdUtc) {
+            createdUtc = Number(item.createdUtc);
+          } else if (item.created_at) {
+            const parsedMs = new Date(item.created_at).getTime();
+            createdUtc = isNaN(parsedMs) ? 0 : Math.floor(parsedMs / 1000);
+          }
+
+          const isReply = Boolean(item.reply_to || item.isReply || item.in_reply_to_status_id_str);
+
           tweets.push({
-            id: String(item.id),
+            id: tweetId,
             text: item.text || '',
-            authorHandle: item.authorHandle || cleanHandle,
-            authorName: item.authorName || '',
-            authorImage: item.authorImage || '',
-            authorId: item.authorId,
-            conversationId: item.conversationId,
-            createdUtc: Number(item.createdUtc) || 0,
-            isReply: Boolean(item.isReply),
+            authorHandle: item.authorHandle || userInfo?.profile || cleanHandle,
+            authorName: item.authorName || userInfo?.name || '',
+            authorImage: item.authorImage || userInfo?.avatar || '',
+            authorId: item.authorId || (userInfo?.id ? String(userInfo.id) : undefined),
+            conversationId: item.conversation_id ? String(item.conversation_id) : (item.conversationId || undefined),
+            createdUtc,
+            isReply,
             isPinned: item.isPinned,
             lang: item.lang,
-            likes: Number(item.likes) || 0,
-            replies: Number(item.replies) || 0,
-            quotes: Number(item.quotes) || 0,
-            retweets: Number(item.retweets) || 0,
-            views: Number(item.views) || 0,
-            bookmarks: Number(item.bookmarks) || 0,
+            likes: Number(item.favorites || item.likes || 0),
+            replies: Number(item.replies || 0),
+            quotes: Number(item.quotes || 0),
+            retweets: Number(item.retweets || 0),
+            views: Number(item.views || 0),
+            bookmarks: Number(item.bookmarks || 0),
             source: item.source,
-            url: item.url || `https://x.com/${cleanHandle}/status/${item.id}`,
-            media: Array.isArray(item.media) ? item.media : [],
+            url: item.url || `https://x.com/${cleanHandle}/status/${tweetId}`,
+            media: mediaList,
           });
         }
       }
@@ -108,6 +140,45 @@ export class XMonitorService {
       tweets,
       costUsd: res?.costUsd,
     };
+  }
+
+  /**
+   * 获取回复推文所回复的原推文上下文 (tikhub tweet-detail 两次调用: 取父推文 ID -> 取父推文全文)
+   * 失败/无父推文时返回 null, 绝不阻塞推送
+   */
+  private async fetchReplyParentContext(tweetId: string): Promise<XReplyContext | null> {
+    try {
+      // 1. 获取该回复推文详情, 拿到被回复原推文的 ID
+      const detailRes = await tregClient.call('tikhub.x.twitter-web-fetch-tweet-detail', {
+        queryParams: { tweet_id: tweetId },
+        timeoutMs: 15000,
+      });
+      const detail = detailRes?.data || detailRes;
+      const parentId = detail?.in_reply_to_status_id_str;
+      if (!parentId) return null;
+      const parentScreenName = detail?.in_reply_to_screen_name || '';
+
+      // 2. 抓取被回复原推文的全文
+      const parentRes = await tregClient.call('tikhub.x.twitter-web-fetch-tweet-detail', {
+        queryParams: { tweet_id: parentId },
+        timeoutMs: 15000,
+      });
+      const parent = parentRes?.data || parentRes;
+      const text = parent?.display_text || parent?.text || '';
+      if (!text) return null;
+
+      const authorHandle = parent?.author?.screen_name || parentScreenName;
+      return {
+        id: parentId,
+        text,
+        authorName: parent?.author?.name || '',
+        authorHandle,
+        url: `https://x.com/${authorHandle}/status/${parentId}`,
+      };
+    } catch (err: any) {
+      console.warn(`⚠️ [X Monitor] 获取回复上下文失败 (tweet ${tweetId}):`, err?.message || err);
+      return null;
+    }
   }
 
   /**
@@ -132,13 +203,16 @@ export class XMonitorService {
       ? account.tags.map((t) => `\`#${t}\``).join(' ')
       : '';
 
-    // 使用大模型进行深度提炼：提取【引用内容/背景摘要】+【精准中文翻译】
-    const aiResult = await processTweetWithAI({
-      text: tweet.text,
-      authorName,
-      isReply,
-      lang: tweet.lang,
-    });
+    // 并行: 大模型深度提炼 (引用背景 + 中文翻译) 与 回复上下文抓取 (仅回复推文)
+    const [aiResult, replyContext] = await Promise.all([
+      processTweetWithAI({
+        text: tweet.text,
+        authorName,
+        isReply,
+        lang: tweet.lang,
+      }),
+      isReply ? this.fetchReplyParentContext(tweet.id) : Promise.resolve(null),
+    ]);
 
     const lines: string[] = [
       `### ${typeLabel} ｜ ${authorName}`,
@@ -149,6 +223,21 @@ export class XMonitorService {
       '---',
       '',
     ];
+
+    // 0. 回复推文: 置顶展示被回复的原推文，便于了解对话上下文
+    if (replyContext) {
+      const ctxAuthor = replyContext.authorHandle
+        ? `**回复了 @${replyContext.authorHandle} 的推文**`
+        : '**回复的推文**';
+      lines.push(
+        `🗨️ ${ctxAuthor}`,
+        `> ${replyContext.text.replace(/\n/g, '\n> ')}`,
+        `👉 [查看被回复的推文](${replyContext.url})`,
+        '',
+        '---',
+        ''
+      );
+    }
 
     // 1. 若检测到引用的文章/推文/回复背景，置顶展示【引用/背景摘要】
     if (aiResult.hasQuotedContext && aiResult.quoteSummary) {

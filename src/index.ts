@@ -30,9 +30,13 @@ async function main() {
   console.log(`- 网关接口   : ${process.env.OPENAI_BASE_URL || '官方默认'}`);
   console.log('----------------------------------------------------\n');
 
-  // 1. 启动 X 博主动态定时监听调度器 (可通过 ENABLE_X_MONITOR=false 关闭)
+  // 1. 启动 X 博主动态定时监听调度器 (可通过 ENABLE_X_MONITOR=false 关闭; --no-init 跳过初始化拉取, 仅定时轮询)
   if (process.env.ENABLE_X_MONITOR !== 'false') {
-    startXMonitorScheduler();
+    const skipInitialCheck = process.argv.includes('--no-init') || process.env.X_MONITOR_SKIP_INITIAL === '1';
+    if (skipInitialCheck) {
+      console.log('⏸️ [X Monitor] X 博主动态监听已启动, 跳过初始化拉取 (仅定时轮询)');
+    }
+    startXMonitorScheduler(undefined, skipInitialCheck);
   } else {
     console.log('⏸️ [X Monitor] X 博主动态监听已通过 ENABLE_X_MONITOR=false 禁用');
   }

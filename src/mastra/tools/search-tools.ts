@@ -6,6 +6,7 @@ import { createTool } from '@mastra/core/tools';
 import { z } from 'zod';
 import TurndownService from 'turndown';
 import { safeFetchUrl } from './safe-fetch.js';
+import { rerankCandidates, RERANK_CONFIG } from '../typesafe/index.js';
 
 // ── 搜索配置与时效性辅助 ──────────────────────────────
 
@@ -178,22 +179,35 @@ async function executeTavilySearch(options: any): Promise<string> {
       );
     }
 
-    lines.push(`## 🔍 检索结果列表 (按时效性与关联度排序)\n`);
+    lines.push(`## 🔍 检索结果列表 (按相关性重排)\n`);
 
-    // 排序：有明确近期发布日期的优先靠前
+    // 排序：有明确近期发布日期的优先靠前 (作为 TypeSafe 评分候选池的初始顺序)
     const sortedResults = [...(data.results || [])].sort((a: any, b: any) => {
       const dateA = a.published_date ? new Date(a.published_date).getTime() : 0;
       const dateB = b.published_date ? new Date(b.published_date).getTime() : 0;
       return dateB - dateA;
     });
 
-    for (let i = 0; i < sortedResults.length; i++) {
-      const r = sortedResults[i];
-      const dateTag = formatPublishDateTag(r.published_date);
+    // TypeSafe 相关性重排 (失败保持原顺序, 不阻塞搜索)
+    const rerankInput = sortedResults.map((r: any) => ({
+      title: r.title || '无标题',
+      url: r.url,
+      snippet: r.content || r.snippet || '',
+      publishedDate: r.published_date,
+    }));
+    const reranked = await rerankCandidates(query, rerankInput, {
+      minScore: RERANK_CONFIG.MIN_SCORE,
+      keepFloor: 3,
+    });
+    const rankedResults = reranked.items;
+
+    for (let i = 0; i < rankedResults.length; i++) {
+      const r = rankedResults[i];
+      const dateTag = formatPublishDateTag(r.publishedDate);
       lines.push(`### [${i + 1}] ${r.title}`);
       lines.push(`- **链接**: ${r.url}`);
       lines.push(`- **${dateTag}**`);
-      lines.push(`- **摘要**: ${r.content || r.snippet || '无摘要'}`);
+      lines.push(`- **摘要**: ${r.snippet || '无摘要'}`);
       lines.push('');
     }
 
@@ -705,15 +719,22 @@ export const deepSearchTool = createTool({
       return `[DeepSearch] 未能通过子查询获取到与 "${topic}" 相关的有效网页线索，请尝试更换关键词。`;
     }
 
-    // 4. 时效优先排序：有较新发布日期的页面优先作为深度抓取研读对象
+    // 4. 时效优先排序：有较新发布日期的页面优先 (作为 TypeSafe 评分候选池的初始顺序)
     const sortedItems = [...allItems].sort((a, b) => {
       const dateA = a.publishedDate ? new Date(a.publishedDate).getTime() : 0;
       const dateB = b.publishedDate ? new Date(b.publishedDate).getTime() : 0;
       return dateB - dateA;
     });
 
+    // 4.5 TypeSafe 相关性重排 (失败保持时效顺序, 不阻塞), 再选 topN 深抓
+    const reranked = await rerankCandidates(topic, sortedItems, {
+      minScore: RERANK_CONFIG.MIN_SCORE,
+      keepFloor: 1, // 深抓目标保底 1 条, 避免被过滤清空
+    });
+    const rankedItems = reranked.items;
+
     // 5. 挑选最具价值的前 N 个网页进行深度全文抓取 (Deep Fetch)
-    const targetUrls = sortedItems.slice(0, maxDeepFetch).map((item) => item.url);
+    const targetUrls = rankedItems.slice(0, maxDeepFetch).map((item) => item.url);
     console.log(`📖 [DeepSearch] 正在深度抓取并研读 ${targetUrls.length} 个核心权威网页...`);
 
     const fetchedPages = await Promise.all(targetUrls.map((url) => deepFetchUrl(url)));

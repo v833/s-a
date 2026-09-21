@@ -71,6 +71,10 @@ import {
   xCheckCreatorUpdatesTool,
   xMonitorTools,
 } from './x-monitor-tools.js';
+import {
+  typeSafeEvaluateTool,
+  typeSafeClient,
+} from '../typesafe/index.js';
 
 export {
   jiraGetIssueTool,
@@ -129,6 +133,8 @@ export {
   xManageMonitoredAccountTool,
   xCheckCreatorUpdatesTool,
   xMonitorTools,
+  typeSafeEvaluateTool,
+  typeSafeClient,
 };
 
 export const tools = {
@@ -172,4 +178,5 @@ export const tools = {
   xListMonitoredAccountsTool,
   xManageMonitoredAccountTool,
   xCheckCreatorUpdatesTool,
+  typeSafeEvaluateTool,
 };
