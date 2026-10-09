@@ -46,7 +46,7 @@ export function startXMonitorScheduler(intervalMinutes?: number, skipInitialChec
     return;
   }
 
-  const interval = intervalMinutes || Math.max(1, Number(process.env.X_MONITOR_INTERVAL_MINUTES) || 30);
+  const interval = intervalMinutes || Math.max(1, Number(process.env.X_MONITOR_INTERVAL_MINUTES) || 60);
   const intervalMs = interval * 60 * 1000;
 
   const accounts = accountManager.getAccounts();

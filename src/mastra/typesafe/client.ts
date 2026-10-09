@@ -37,7 +37,8 @@ export class TypeSafeClient {
   }
 
   private get baseUrl(): string {
-    return process.env.TYPESAFE_BASE_URL || DEFAULT_BASE_URL;
+    const rawUrl = process.env.TYPESAFE_BASE_URL || process.env.TYPESAFE_API_BASE_URL || DEFAULT_BASE_URL;
+    return rawUrl.trim().replace(/\/+$/, '');
   }
 
   private get apiKey(): string | undefined {
@@ -75,7 +76,10 @@ export class TypeSafeClient {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const response = await fetch(`${this.baseUrl}/systemone`, {
+      const endpoint = this.baseUrl.endsWith('/systemone')
+        ? this.baseUrl
+        : `${this.baseUrl}/systemone`;
+      const response = await fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

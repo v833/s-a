@@ -92,12 +92,25 @@ export function getModel(options: ModelConfigOptions = {}): any {
       return googleProvider(modelName)
     }
 
+    case 'claude':
     case 'anthropic': {
-      const apiKey = process.env.ANTHROPIC_API_KEY || 'mock-key'
+      const apiKey = process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || 'mock-key'
+      let rawBaseURL = process.env.ANTHROPIC_BASE_URL || process.env.OPENAI_BASE_URL
+      let baseURL: string | undefined
+      if (rawBaseURL) {
+        rawBaseURL = rawBaseURL.replace(/\/+$/, '')
+        baseURL = rawBaseURL.endsWith('/v1') ? rawBaseURL : `${rawBaseURL}/v1`
+      }
       const anthropicProvider = createAnthropic({
-        apiKey
+        apiKey,
+        ...(baseURL ? { baseURL } : {}),
+        headers: {
+          'Authorization': `Bearer ${apiKey}`,
+          'x-api-key': apiKey
+        },
+        fetch: customFetch
       })
-      const modelName = options.modelName || 'claude-sonnet-4-6'
+      const modelName = options.modelName || defaultModelName || 'claude-haiku-5-5'
       return anthropicProvider(modelName)
     }
 
@@ -168,8 +181,9 @@ export function getCurrentModelInfo(): { provider: string; modelName: string } {
       case 'google':
         modelName = 'gemini-3.8-flash'
         break
+      case 'claude':
       case 'anthropic':
-        modelName = 'claude-sonnet-4-6'
+        modelName = 'claude-haiku-5-5'
         break
       case 'custom':
         modelName = process.env.CUSTOM_OPENAI_MODEL_NAME || 'gpt-5.4-mini'

@@ -75,6 +75,14 @@ import {
   typeSafeEvaluateTool,
   typeSafeClient,
 } from '../typesafe/index.js';
+import {
+  zcodeRepoOverviewTool,
+  zcodeSearchCodeTool,
+  zcodeReadFileTool,
+  zcodeListFilesTool,
+  zcodeAnalyzeModuleTool,
+  zcodeTools,
+} from './zcode-tools.js';
 
 export {
   jiraGetIssueTool,
@@ -135,6 +143,12 @@ export {
   xMonitorTools,
   typeSafeEvaluateTool,
   typeSafeClient,
+  zcodeRepoOverviewTool,
+  zcodeSearchCodeTool,
+  zcodeReadFileTool,
+  zcodeListFilesTool,
+  zcodeAnalyzeModuleTool,
+  zcodeTools,
 };
 
 export const tools = {
@@ -179,4 +193,9 @@ export const tools = {
   xManageMonitoredAccountTool,
   xCheckCreatorUpdatesTool,
   typeSafeEvaluateTool,
+  zcodeRepoOverviewTool,
+  zcodeSearchCodeTool,
+  zcodeReadFileTool,
+  zcodeListFilesTool,
+  zcodeAnalyzeModuleTool,
 };

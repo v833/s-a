@@ -131,7 +131,18 @@ pnpm build
 | `/v2ex <分类/ID>` | - | **V2EX 开发者社区速递** (热帖榜单、最新帖子、节点探索与回帖透视) | `/v2ex hot` <br> `/v2ex latest` <br> `/v2ex node python` |
 | `/kb <关键词>` | - | **企业知识库检索** (本地 Markdown 与历史问答语料检索) | `/kb 部署规范` |
 | `/jev <陈述>` | `/typesafe`, `/systemone` | **TypeSafe System One (Jev) 结构化评估** (默认是非判断 noul；`choice` 单选分类、`score` 等级评分) | `/jev 2026年诺贝尔物理学奖已公布` <br> `/jev choice 这个工单该谁处理 \| 研发 \| 运维 \| 产品` <br> `/jev score 这条新闻的可靠性 \| 低 \| 中 \| 高` |
+| `/zcode <问题/模块>` | - | **ZCode 开源 AI 编程工作台源码分析与问答** (支持全局架构总览、模块拓扑剖析、Git Grep 极速代码检索与源码文件研读) | `/zcode 架构总览` <br> `/zcode 分析 desktop 模块` <br> `/zcode 搜索 createWindow` |
 | `/clear` | `/reset` | **重置上下文会话** (清空当前会话历史记忆) | `/clear` |
+
+### 🛠️ ZCode 源码分析与问答工具集 (`zcodeTools`)
+
+针对已拷贝至本地的 [zai-org/ZCode](https://github.com/zai-org/ZCode) 开源项目，内置了全套高精度代码分析工具：
+
+- **`zcodeRepoOverviewTool` (`zcode_repo_overview`)**：提供 ZCode 全局架构全景、Monorepo 模块划分（Desktop / Web / CLI / Server / Services / RPC / Provider / UI）、技术栈与开发启动指南。
+- **`zcodeAnalyzeModuleTool` (`zcode_analyze_module`)**：一键剖析指定子模块（如 `desktop`, `cli`, `web`, `server`, `services`, `rpc`, `provider`, `ui` 等）的 `package.json`、依赖拓扑与核心入口。
+- **`zcodeSearchCodeTool` (`zcode_search_code`)**：基于 `git grep`（毫秒级）与文件系统回退的全文代码/关键词/正则检索。
+- **`zcodeReadFileTool` (`zcode_read_file`)**：安全读取 ZCode 仓库内的任意源码文件与设计文档（支持行号切片）。
+- **`zcodeListFilesTool` (`zcode_list_files`)**：遍历指定子目录或全包的目录树。
 
 ### 🏢 风鸟企业查询 (`/fn`) 详细用法
 

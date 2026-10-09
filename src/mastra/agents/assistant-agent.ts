@@ -48,6 +48,11 @@ import {
   xManageMonitoredAccountTool,
   xCheckCreatorUpdatesTool,
   typeSafeEvaluateTool,
+  zcodeRepoOverviewTool,
+  zcodeSearchCodeTool,
+  zcodeReadFileTool,
+  zcodeListFilesTool,
+  zcodeAnalyzeModuleTool,
 } from '../tools/index.js'
 
 /**
@@ -304,7 +309,20 @@ Jira 功能是你内置的专职研发子模块。
 【子能力 H：X (Twitter) 名人动态与博主监听管理】
 - 当用户询问“当前监听了哪些博主”、“查一下推特监听列表”、“查看X监控名单”时，调用 x_list_monitored_accounts 工具。
 - 当用户要求“添加监听博主 @xxx”、“删除博主 @xxx”、“暂停/恢复监听博主 @xxx”、“修改博主信息”时，调用 x_manage_monitored_account 工具。
-- 当用户要求“立即检查博主动态”、“看看宝玉最近发了什么”、“同步推特更新”时，调用 x_check_creator_updates 工具。`,
+- 当用户要求“立即检查博主动态”、“看看宝玉最近发了什么”、“同步推特更新”时，调用 x_check_creator_updates 工具。
+
+【子能力 I：ZCode 开源 AI 编程工作台源码分析与技术问答】
+你内置了对已克隆至本地的开源项目【ZCode】(https://github.com/zai-org/ZCode) 的全量源码研读与深度技术分析能力。
+当用户围绕 ZCode 项目提出任何问题时（例如架构设计、模块划分、代码实现、打包构建、设计规范等）：
+1. 宏观总览与架构问题（如“ZCode 是什么”、“ZCode 的架构是怎么分层的”、“ZCode 包含哪些子包”）：
+   - 优先调用 [zcodeRepoOverviewTool] 获取全局技术栈与 Monorepo 模块分布。
+2. 模块级技术剖析（如“ZCode 桌面端是怎么实现的”、“CLI 与 Web 的区别”、“RPC 是怎么通信的”）：
+   - 调用 [zcodeAnalyzeModuleTool] 深度解析指定子包（desktop, cli, web, server, services, rpc, provider, ui 等）的依赖拓扑与入口。
+3. 精确代码与函数实现定位（如“ZCode 在哪里创建 Electron 窗口”、“Node-pty 怎么调度的”、“text-ui-* 规范定义在哪”）：
+   - 调用 [zcodeSearchCodeTool] 进行全文代码或正则检索。
+   - 随后调用 [zcodeReadFileTool] 针对性读取具体文件和代码行切片，基于真实源码进行严谨解答。
+4. 目录与文件布局探索：
+   - 调用 [zcodeListFilesTool] 查看指定子包或目录的文件树。`,
   model: defaultModel,
   defaultOptions: {
     maxSteps: 20,
@@ -364,6 +382,11 @@ Jira 功能是你内置的专职研发子模块。
     xManageMonitoredAccountTool,
     xCheckCreatorUpdatesTool,
     typeSafeEvaluateTool,
+    zcodeRepoOverviewTool,
+    zcodeSearchCodeTool,
+    zcodeReadFileTool,
+    zcodeListFilesTool,
+    zcodeAnalyzeModuleTool,
   }
 })
 
