@@ -69,6 +69,9 @@ export async function sendDingTalkMessage(
   }
 
   const data = (await response.json()) as { errcode: number; errmsg: string };
+  if (data && data.errcode !== 0) {
+    console.warn(`⚠️ [DingTalk Webhook] 接口返回业务错误码: [${data.errcode}] ${data.errmsg}`);
+  }
   return data;
 }
 

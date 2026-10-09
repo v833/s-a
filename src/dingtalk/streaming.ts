@@ -180,6 +180,34 @@ export async function updateStreamingCardChunk(options: {
 }
 
 /**
+ * 将超长 Markdown 文本安全分段 (每段 ≤ 3200 字符，按标题/段落无损切分)
+ */
+export function splitMarkdownIntoSafeChunks(text: string, maxChunkLength: number = 3200): string[] {
+  if (!text || text.length <= maxChunkLength) {
+    return [text];
+  }
+
+  const chunks: string[] = [];
+  const lines = text.split('\n');
+  let currentChunk = '';
+
+  for (const line of lines) {
+    if ((currentChunk + '\n' + line).length > maxChunkLength && currentChunk.trim().length > 0) {
+      chunks.push(currentChunk.trim());
+      currentChunk = line;
+    } else {
+      currentChunk = currentChunk ? `${currentChunk}\n${line}` : line;
+    }
+  }
+
+  if (currentChunk.trim()) {
+    chunks.push(currentChunk.trim());
+  }
+
+  return chunks;
+}
+
+/**
  * 钉钉流式打字机渲染器 (Streaming Typewriter Dispatcher)
  */
 export async function renderDingTalkStreamingResponse(options: {
@@ -266,18 +294,78 @@ export async function renderDingTalkStreamingResponse(options: {
     }
   }
 
-  // 3. 降级模式: SessionWebhook 回复 Markdown 卡片
-  if (sessionWebhook) {
-    const isGroup = payload.conversationType === '2';
-    const atText = isGroup && senderStaffId ? `@${senderStaffId} ` : '';
-    await sendDingTalkMessage(sessionWebhook, {
-      msgtype: 'markdown',
-      markdown: {
-        title,
-        text: `### 📋 ${title}\n\n${atText}${fullText}\n\n---\n*Powered by Mastra AI*`
-      },
-      at: isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined
-    })
-    console.log('✅ [流式渲染] Markdown 消息已成功交付。')
+  // 3. 降级模式: SessionWebhook 回复 Markdown 卡片 (支持超长文本智能分段与全局 Webhook 兜底)
+  const isGroup = payload.conversationType === '2';
+  const chunks = splitMarkdownIntoSafeChunks(fullText, 3200);
+
+  const fallbackWebhook = process.env.DINGTALK_WEBHOOK_URL;
+  const fallbackSecret = process.env.DINGTALK_WEBHOOK_SECRET;
+
+  const targetWebhook = sessionWebhook || fallbackWebhook;
+  if (!targetWebhook) {
+    console.warn('⚠️ [DingTalk] 未找到有效的 sessionWebhook 或 DINGTALK_WEBHOOK_URL，无法发送回复');
+    return;
   }
+
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    const atText = i === 0 && isGroup && senderStaffId ? `@${senderStaffId} ` : '';
+    const partTitle = chunks.length > 1 ? `${title} (${i + 1}/${chunks.length})` : title;
+    const footer = i === chunks.length - 1 ? `\n\n---\n*Powered by Mastra AI*` : '';
+
+    try {
+      const sendRes = await sendDingTalkMessage(
+        targetWebhook,
+        {
+          msgtype: 'markdown',
+          markdown: {
+            title: partTitle,
+            text: `### 📋 ${partTitle}\n\n${atText}${chunk}${footer}`,
+          },
+          at: i === 0 && isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
+        },
+        targetWebhook === fallbackWebhook ? fallbackSecret : undefined
+      );
+
+      // 如果 sessionWebhook 业务错误 (如超时 300001 或过长)，自动尝试全局 Webhook 兜底
+      if (sendRes.errcode !== 0 && sessionWebhook && fallbackWebhook && targetWebhook === sessionWebhook) {
+        console.warn(`⚠️ [DingTalk] SessionWebhook 状态码 ${sendRes.errcode} (${sendRes.errmsg})，自动切换全局 Webhook 兜底...`);
+        await sendDingTalkMessage(
+          fallbackWebhook,
+          {
+            msgtype: 'markdown',
+            markdown: {
+              title: partTitle,
+              text: `### 📋 ${partTitle}\n\n${atText}${chunk}${footer}`,
+            },
+            at: i === 0 && isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
+          },
+          fallbackSecret
+        ).catch(() => {});
+      }
+    } catch (err: any) {
+      if (sessionWebhook && fallbackWebhook && targetWebhook === sessionWebhook) {
+        console.warn(`⚠️ [DingTalk] SessionWebhook 发送异常 (${err.message})，自动切换全局 Webhook 兜底...`);
+        await sendDingTalkMessage(
+          fallbackWebhook,
+          {
+            msgtype: 'markdown',
+            markdown: {
+              title: partTitle,
+              text: `### 📋 ${partTitle}\n\n${atText}${chunk}${footer}`,
+            },
+            at: i === 0 && isGroup && senderStaffId ? { atUserIds: [senderStaffId] } : undefined,
+          },
+          fallbackSecret
+        ).catch(() => {});
+      }
+    }
+
+    if (i < chunks.length - 1) {
+      await new Promise((r) => setTimeout(r, 600)); // 避免触发钉钉速率限制并保障阅读顺序
+    }
+  }
+
+  console.log(`✅ [流式渲染] Markdown 消息交付完成 (共 ${chunks.length} 个分段)。`);
 }
+
