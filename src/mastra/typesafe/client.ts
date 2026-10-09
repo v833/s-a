@@ -5,10 +5,13 @@
  * 1. 支持将任意 state (文本/结构化数据) 与一组类型化问题一起提交给 Jev 等 System One 模型
  * 2. 支持三种问题原语: Noul (是非概率), Choice (单选分布), Score (有序等级评分)
  * 3. 支持一次调用并行提交多个独立问题 (speculative fan-out), 答案按问题 key 返回
- * 4. 自动从环境变量读取 TYPESAFE_API_KEY / TYPESAFE_MODEL / TYPESAFE_BASE_URL
+ * 4. 自动从环境变量读取 TYPESAFE_API_KEY / TYPESAFE_MODEL / TYPESAFE_BASE_URL / TYPESAFE_PROXY_URL
+ * 5. 透明集成 Windows 本机代理隧道 (自动降级与防 451 地区拦截)，确保稳定调用
  */
 
 import dotenv from 'dotenv';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type {
   JsonObject,
   JsonValue,
@@ -16,6 +19,8 @@ import type {
   SystemOneRequest,
   SystemOneResponse,
 } from './types.js';
+
+const execFileAsync = promisify(execFile);
 
 // 确保加载环境变量 (幂等)
 dotenv.config();
@@ -49,6 +54,10 @@ export class TypeSafeClient {
     return process.env.TYPESAFE_MODEL || DEFAULT_MODEL;
   }
 
+  private get proxyUrl(): string | undefined {
+    return process.env.TYPESAFE_PROXY_URL || process.env.V2EX_PROXY_URL || process.env.HTTPS_PROXY || process.env.HTTP_PROXY;
+  }
+
   /**
    * 调用 System One 评估接口
    * @param state 待评估的内容: 普通文本或结构化数据
@@ -72,13 +81,60 @@ export class TypeSafeClient {
     };
 
     const timeoutMs = options.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const endpoint = this.baseUrl.endsWith('/systemone')
+      ? this.baseUrl
+      : `${this.baseUrl}/systemone`;
+
+    const proxy = this.proxyUrl;
+
+    // 优先模式 A: 如果配置了代理（如本机 127.0.0.1:10808），使用 curl 隧道安全请求（免疫 451 地区限制与网络重置）
+    if (proxy) {
+      const args: string[] = [
+        '-s',
+        '-X', 'POST',
+        '-H', 'Content-Type: application/json',
+        '-H', `Authorization: Bearer ${apiKey}`,
+        '-x', proxy,
+        '-d', JSON.stringify(body),
+        endpoint,
+      ];
+
+      try {
+        const { stdout } = await execFileAsync('curl.exe', args, {
+          timeout: timeoutMs,
+          maxBuffer: 10 * 1024 * 1024,
+        });
+
+        if (!stdout || stdout.trim().length === 0) {
+          throw new Error('TypeSafe 接口未返回有效数据');
+        }
+
+        let parsed: SystemOneResponse;
+        try {
+          parsed = JSON.parse(stdout) as SystemOneResponse;
+        } catch {
+          throw new Error(`解析 TypeSafe 响应 JSON 失败: ${stdout.slice(0, 300)}`);
+        }
+
+        if ((parsed as any)?.status === 451 || (parsed as any)?.title?.includes('not available in your region')) {
+          throw new Error(`TypeSafe 官方地区风控 (451): 请确保代理出口为支持区域`);
+        }
+
+        if (!parsed?.answers) {
+          throw new Error(`TypeSafe 响应缺少 answers 字段: ${stdout.slice(0, 300)}`);
+        }
+
+        return parsed;
+      } catch (err: any) {
+        throw new Error(`TypeSafe API 代理调用失败: ${err?.message || err}`);
+      }
+    }
+
+    // 模式 B: 原生 Fetch 直连
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const endpoint = this.baseUrl.endsWith('/systemone')
-        ? this.baseUrl
-        : `${this.baseUrl}/systemone`;
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {

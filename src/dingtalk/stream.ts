@@ -18,12 +18,12 @@ import {
 } from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
-import { sendDingTalkImage } from './media.js';
 import { knowledgeManager } from '../mastra/knowledge/index.js';
 import { imageGenerator } from '../mastra/image/index.js';
 import { extractDingTalkImagesAndQuery } from './vision.js';
 import { handleXSlashCommand } from '../x-monitor/slash-handler.js';
 import { handleJevSlashCommand } from '../mastra/typesafe/slash-handler.js';
+import { judgeIsDrawIntent } from '../mastra/typesafe/index.js';
 import type { DingTalkCallbackPayload } from './types.js';
 
 
@@ -259,15 +259,8 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       userQuery.includes('深度调研') ||
       userQuery.includes('深入调研') ||
       userQuery.includes('深入研究');
-    const isDrawQuery =
-      userQuery.startsWith('/draw') ||
-      userQuery.startsWith('/image') ||
-      userQuery.includes('画图') ||
-      userQuery.includes('生成图片') ||
-      userQuery.includes('图生图') ||
-      userQuery.includes('把这张图') ||
-      userQuery.includes('基于这张图') ||
-      (userQuery.includes('改成') && (userQuery.includes('风格') || userQuery.includes('色调') || userQuery.includes('背景') || userQuery.includes('质感')));
+    const isDrawQuery = await judgeIsDrawIntent(userQuery);
+
     let replyTitle = '企业问答助手回复';
     if (isVisionQuery) replyTitle = '图像视觉理解回复';
     else if (isDeepSearchQuery) replyTitle = 'DeepSearch 深度研究报告';

@@ -24,6 +24,7 @@ import { imageGenerator } from '../mastra/image/index.js'
 import { extractDingTalkImagesAndQuery } from './vision.js'
 import { handleXSlashCommand } from '../x-monitor/slash-handler.js'
 import { handleJevSlashCommand } from '../mastra/typesafe/slash-handler.js'
+import { judgeIsDrawIntent } from '../mastra/typesafe/index.js'
 import type { DingTalkCallbackPayload, DingTalkMarkdownMessage } from './types.js'
 
 dotenv.config()
@@ -229,19 +230,8 @@ async function handleDingTalkWebhook(
         userQuery.includes('深度调研') ||
         userQuery.includes('深入调研') ||
         userQuery.includes('深入研究')
-      const isDrawQuery =
-        userQuery.startsWith('/draw') ||
-        userQuery.startsWith('/image') ||
-        userQuery.includes('画图') ||
-        userQuery.includes('生成图片') ||
-        userQuery.includes('图生图') ||
-        userQuery.includes('把这张图') ||
-        userQuery.includes('基于这张图') ||
-        (userQuery.includes('改成') &&
-          (userQuery.includes('风格') ||
-            userQuery.includes('色调') ||
-            userQuery.includes('背景') ||
-            userQuery.includes('质感')))
+      const isDrawQuery = await judgeIsDrawIntent(userQuery)
+
       const isVisionQuery = images.length > 0
       let replyTitle = '企业问答助手回复'
       if (isVisionQuery) replyTitle = '图像视觉理解回复'
@@ -418,7 +408,7 @@ async function handleDingTalkWebhook(
           picUrl: targetPicUrl,
           mediaId: targetMediaId,
           atUserId: senderStaffId
-        }).catch((err) => {
+        }).catch((err: any) => {
           console.error('⚠️ [DingTalk] 推送钉钉大图展示失败:', err)
         })
       }
