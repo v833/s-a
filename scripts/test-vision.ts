@@ -7,8 +7,8 @@ import {
   saveReceivedImage,
   extractDingTalkImagesAndQuery,
 } from '../src/dingtalk/vision.js';
-import { imageGenerator } from '../src/mastra/image/index.js';
-import { jiraAgent } from '../src/mastra/agents/index.js';
+import { imageGenerator } from '../src/pi/image/index.js';
+import { jiraAgent } from '../src/pi/agents/index.js';
 import { extractAgentReplyText } from '../src/dingtalk/client.js';
 
 async function runTests() {
@@ -93,8 +93,7 @@ async function runTests() {
           { type: 'image', image: base64DataUrl },
         ],
       },
-    ] as any,
-    { maxSteps: 2 }
+    ] as any
   );
 
   const replyText = extractAgentReplyText(visionGenerateRes);

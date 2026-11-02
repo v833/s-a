@@ -1,4 +1,4 @@
-import { createTool } from "@mastra/core/tools";
+import { createTool } from '../runtime/tools.js';
 import { z } from "zod";
 import { fengniaoClient } from "./client.js";
 

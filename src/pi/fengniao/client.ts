@@ -65,7 +65,7 @@ export class FengniaoClient {
     const method = options.method || "GET";
     const headers: Record<string, string> = {
       Accept: "application/json",
-      "User-Agent": "Mastra-Fengniao-Agent/1.0",
+      "User-Agent": "pi-Fengniao-Agent/1.0",
     };
 
     let body: string | undefined;

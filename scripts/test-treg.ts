@@ -8,7 +8,7 @@ import {
   tregSearchCatalogTool,
   tregGetEndpointTool,
   tregCallTool,
-} from '../src/mastra/treg/index.js';
+} from '../src/pi/treg/index.js';
 
 async function runTests() {
   console.log('========================================');

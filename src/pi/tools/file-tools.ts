@@ -6,7 +6,7 @@
  * 3. searchCodeTool: 全文关键词与正则表达式代码搜索 (Grep)
  * 4. gitStatusTool: 查询当前 Git 分支状态与近期提交历史
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';

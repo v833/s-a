@@ -1,6 +1,6 @@
-# Mastra AI 生产级智能体应用 (TypeScript)
+# pi SDK 生产级智能体应用 (TypeScript)
 
-> 基于 [Mastra](https://mastra.ai) 打造的生产级 AI Agent 体系，内置钉钉群机器人双模通信机制。  
+> 基于 [pi](https://pi.dev)（@earendil-works/pi-coding-agent SDK）打造的生产级 AI Agent 体系，内置钉钉群机器人双模通信机制。  
 > **核心架构规范**：**单一专职智能体 (Single Agent) + 确定性工作流 (Deterministic Workflows)，严格禁止使用 Sub-Agent 嵌套委派。**
 
 ---
@@ -11,7 +11,7 @@
    - 拒绝多 Agent 间的自然语言口头委派，彻底杜绝死循环、上下文膨胀与黑盒故障。
    - 采用单一专职 Agent (`assistantAgent`) 直接调用强类型工具，推理过程 100% 透明可控。
 2. **确定性工作流驱动**：
-   - 复杂多步骤业务由 **Mastra Workflow (DAG 状态机)** 编排，保障业务输出具备高确定性与可复现性。
+   - 复杂多步骤业务由确定性工作流编排，保障业务输出具备高确定性与可复现性。
 3. **钉钉群聊双模接入**：
    - **Stream 长连接模式（推荐）**：无需公网 IP、免域名、免内网穿透，官方 WebSocket 直连，本地即开即用。
    - **HTTP Webhook 模式**：支持标准 Outgoing Webhook 回调与加签安全鉴权，适配云端与网关环境。
@@ -25,14 +25,15 @@
 ```text
 s-a/
 ├── src/
-│   ├── mastra/
-│   │   ├── config.ts              # 统一模型工厂 (支持 OpenAI/DeepSeek/Gemini/Claude)
-│   │   ├── index.ts               # Mastra 顶层核心实例与注册中心
+│   ├── pi/
+│   │   ├── config.ts              # 采样参数与当前模型信息
+│   │   ├── index.ts               # pi 运行时注册中心 (agents / tools / workflows)
 │   │   ├── agents/                # 独立专职智能体 (严格无 Sub-Agent)
 │   │   │   ├── assistant-agent.ts # 智能助手 Agent (天气/计算/知识库/数据清洗)
 │   │   │   ├── data-analyst-agent.ts # 数据分析师 Agent (指标推导与统计)
 │   │   │   └── index.ts           # Agents 统一导出
-│   │   ├── tools/                 # 类型安全工具库 (基于 Zod 严格校验)
+│   │   ├── runtime/               # pi 运行时适配层 (Agent / createTool / ModelRuntime)
+│   │   ├── tools/                 # 类型安全工具库 (Zod 声明 → pi 工具定义)
 │   │   ├── fengniao/              # 风鸟企业工商与风险尽调模块 (工商/股东/高管/投资/变更/6大风险/尽调研报)
 │   │   ├── v2ex/                  # V2EX 开发者社区互动模块 (热帖/最新/节点/详情)
 │   │   └── workflows/             # 确定性工作流

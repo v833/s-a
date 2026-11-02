@@ -73,7 +73,7 @@ export class V2EXClient {
 
     const args: string[] = [
       '-s',
-      '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Mastra-V2EX-Agent/1.0',
+      '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) pi-V2EX-Agent/1.0',
     ];
 
     if (token) {

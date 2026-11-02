@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { getDingTalkAccessToken } from './streaming.js';
-import { imageGenerator } from '../mastra/image/index.js';
+import { imageGenerator } from '../pi/image/index.js';
 import type { DingTalkCallbackPayload } from './types.js';
 
 export interface ExtractedImage {

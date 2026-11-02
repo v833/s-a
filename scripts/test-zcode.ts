@@ -4,7 +4,7 @@ import {
   zcodeSearchCodeTool,
   zcodeReadFileTool,
   zcodeListFilesTool,
-} from '../src/mastra/tools/zcode-tools.js';
+} from '../src/pi/tools/zcode-tools.js';
 
 async function test() {
   console.log('=== 1. Testing Overview ===');

@@ -1,14 +1,14 @@
 import dotenv from 'dotenv';
 import { startDingTalkBot } from './dingtalk/index.js';
-import { assistantAgent } from './mastra/agents/index.js';
-import { currentModelInfo } from './mastra/config.js';
+import { assistantAgent } from './pi/agents/index.js';
+import { currentModelInfo } from './pi/config.js';
 import { startXMonitorScheduler, stopXMonitorScheduler } from './x-monitor/index.js';
 
 dotenv.config();
 
 async function main() {
   console.log('\n╔════════════════════════════════════════════════════════════════╗');
-  console.log('║             Mastra AI 生产级智能体服务 (DingTalk Bot)           ║');
+  console.log('║            pi SDK 生产级智能体服务 (DingTalk Bot)            ║');
   console.log('║       架构原则: 单一专职 Agent + 确定性 Workflows (严禁 Sub-Agent) ║');
   console.log('╚════════════════════════════════════════════════════════════════╝\n');
 

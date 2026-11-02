@@ -1,7 +1,7 @@
 {
   "name": "qa-agent",
   "version": "1.0.0",
-  "description": "Production-ready AI Agent built with Mastra (Single Agent + Deterministic Workflows, strictly no Sub-Agents, DingTalk Bot supported)",
+  "description": "Production-ready AI Agent built with pi SDK (Single Agent + Deterministic Workflows, strictly no Sub-Agents, DingTalk Bot supported)",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
@@ -19,7 +19,7 @@
     "x:check": "tsx src/x-monitor/cli.ts check"
   },
   "keywords": [
-    "mastra",
+    "pi",
     "ai",
     "agent",
     "workflow",
@@ -30,14 +30,10 @@
   "license": "MIT",
   "packageManager": "pnpm@10.32.1",
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.46",
-    "@ai-sdk/google": "^4.0.59",
-    "@ai-sdk/openai": "^4.0.53",
-    "@mastra/core": "^1.63.2",
+    "@earendil-works/pi-coding-agent": "^1.4.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "dingtalk-stream": "2.1.6-beta.1",
     "dotenv": "^17.4.2",
-    "mastra": "^1.27.2",
     "turndown": "^7.2.4",
     "zod": "^4.5.4"
   },

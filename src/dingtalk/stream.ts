@@ -1,13 +1,11 @@
 import dotenv from 'dotenv';
 import { DWClient, TOPIC_ROBOT } from 'dingtalk-stream';
-import { jiraAgent } from '../mastra/agents/index.js';
+import { jiraAgent } from '../pi/agents/index.js';
 import {
   defaultTemperature,
   defaultTopP,
   defaultRepetitionPenalty,
-  defaultFrequencyPenalty,
-  defaultPresencePenalty,
-} from '../mastra/config.js';
+} from '../pi/config.js';
 import {
   sendDingTalkMessage,
   extractAgentReplyText,
@@ -18,12 +16,12 @@ import {
 } from './client.js';
 import { renderDingTalkStreamingResponse } from './streaming.js';
 import { sessionManager } from './session.js';
-import { knowledgeManager } from '../mastra/knowledge/index.js';
-import { imageGenerator } from '../mastra/image/index.js';
+import { knowledgeManager } from '../pi/knowledge/index.js';
+import { imageGenerator } from '../pi/image/index.js';
 import { extractDingTalkImagesAndQuery } from './vision.js';
 import { handleXSlashCommand } from '../x-monitor/slash-handler.js';
-import { handleJevSlashCommand } from '../mastra/typesafe/slash-handler.js';
-import { judgeIsDrawIntent } from '../mastra/typesafe/index.js';
+import { handleJevSlashCommand } from '../pi/typesafe/slash-handler.js';
+import { judgeIsDrawIntent } from '../pi/typesafe/index.js';
 import type { DingTalkCallbackPayload } from './types.js';
 
 
@@ -48,7 +46,7 @@ export async function startDingTalkStreamClient() {
   }
 
   console.log('====================================================');
-  console.log('🚀 正在启动 Mastra 钉钉 Stream 长连接客户端 (支持流式渲染)...');
+  console.log('🚀 正在启动 pi 钉钉 Stream 长连接客户端 (支持流式渲染)...');
   console.log(`🔑 Client ID: ${CLIENT_ID.slice(0, 8)}...`);
   console.log('📡 连接模式: 官方 WebSocket 实时双向长连接 (无需公网 IP)');
   console.log('✨ 渲染模式: 支持 AI 卡片流式打字机渲染 (Streaming Cards)');
@@ -309,19 +307,9 @@ async function processStreamMessage(payload: DingTalkCallbackPayload) {
       }).catch(() => {});
     }
 
-    console.log(`🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX社区' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
+    console.log(`🤖 正在调用 pi Agent [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX社区' : isDrawQuery ? 'AI绘图' : '通用问答'})...`);
     const startTime = Date.now();
-    const generateResult = await jiraAgent.generate(messages as any, {
-      maxSteps: 10,
-      temperature: defaultTemperature,
-      topP: defaultTopP,
-      modelSettings: {
-        temperature: defaultTemperature,
-        topP: defaultTopP,
-        frequencyPenalty: defaultFrequencyPenalty,
-        presencePenalty: defaultPresencePenalty,
-      },
-    } as any);
+    const generateResult = await jiraAgent.generate(messages as any);
     const durationMs = Date.now() - startTime;
     let replyText = extractAgentReplyText(generateResult);
     const metrics = extractExecutionMetrics(generateResult, durationMs);

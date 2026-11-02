@@ -1,7 +1,7 @@
 /**
- * 图像生成与编辑 Mastra 标准工具集
+ * 图像生成与编辑 pi 标准工具集
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { imageGenerator } from './image-generator.js';
 

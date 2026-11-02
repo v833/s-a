@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { DingTalkMessage } from './types.js';
-import { verifyCitations } from '../mastra/typesafe/index.js';
+import { verifyCitations } from '../pi/typesafe/index.js';
 
 /**
  * 计算钉钉 Webhook 签名 (HMAC-SHA256)
@@ -76,7 +76,7 @@ export async function sendDingTalkMessage(
 }
 
 /**
- * 从 Mastra Agent 的推理结果中深度提取有效回复文本
+ * 从 pi Agent 的推理结果中深度提取有效回复文本
  * 优先级: 正式正文 text -> 思考链 reasoningText -> steps 历史输出 -> toolResults 工具结果 -> 友好兜底
  */
 export function extractAgentReplyText(generateResult: any): string {
@@ -154,7 +154,7 @@ export interface ExecutionMetrics {
 }
 
 /**
- * 从 Mastra/AI-SDK 推理结果中提取性能指标与 Token 统计
+ * 从 pi Agent 推理结果中提取性能指标与 Token 统计
  */
 export function extractExecutionMetrics(generateResult: any, durationMs: number): ExecutionMetrics {
   let promptTokens = 0;

@@ -311,7 +311,7 @@ export async function renderDingTalkStreamingResponse(options: {
     const chunk = chunks[i];
     const atText = i === 0 && isGroup && senderStaffId ? `@${senderStaffId} ` : '';
     const partTitle = chunks.length > 1 ? `${title} (${i + 1}/${chunks.length})` : title;
-    const footer = i === chunks.length - 1 ? `\n\n---\n*Powered by Mastra AI*` : '';
+    const footer = i === chunks.length - 1 ? `\n\n---\n*Powered by pi Agent*` : '';
 
     try {
       const sendRes = await sendDingTalkMessage(

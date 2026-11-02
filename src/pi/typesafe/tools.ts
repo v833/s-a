@@ -1,10 +1,10 @@
 /**
- * TypeSafe Mastra Tools 工具集
+ * TypeSafe pi Tools 工具集
  * 包含:
  * 1. typeSafeEvaluateTool: 通用结构化判断工具, 提交一段状态与一组类型化问题给 Jev
  *    返回每个问题的结构化答案 (含概率与置信度), 供 Agent 在代码逻辑中组合使用
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { typeSafeClient } from './client.js';
 

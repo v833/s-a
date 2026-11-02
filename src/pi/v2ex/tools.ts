@@ -1,5 +1,5 @@
 /**
- * V2EX Mastra Tools 工具集
+ * V2EX pi Tools 工具集
  * 包含：
  * 1. v2exHotTopicsTool: 获取 V2EX 今日最热主题
  * 2. v2exLatestTopicsTool: 获取 V2EX 最新主题列表
@@ -7,7 +7,7 @@
  * 4. v2exTopicDetailsTool: 获取帖子详情与评论回复
  * 5. v2exTokenInfoTool: 查询当前令牌使用与权限配额
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { v2exClient } from './client.js';
 

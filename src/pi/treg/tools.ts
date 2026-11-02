@@ -1,5 +1,5 @@
 /**
- * Treg Mastra Tools 工具集
+ * Treg pi Tools 工具集
  * 包含：
  * 1. tregSearchCatalogTool: 检索 Treg 2,800+ 外部端点目录
  * 2. tregGetEndpointTool: 获取指定端点参数规范与单价
@@ -8,7 +8,7 @@
  * 5. tregListToolsTool: 列出团队已注册的工具与已授权服务
  */
 
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { tregClient } from './client.js';
 

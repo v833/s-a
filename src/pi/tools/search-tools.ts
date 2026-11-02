@@ -1,8 +1,8 @@
 /**
  * 联网搜索与网页抓取工具（Tavily/Serper 自动选择 + web_fetch）。
- * 参照 q-code 实现，适配 Mastra 框架标准工具规范。
+ * 参照 q-code 实现，适配 pi 框架标准工具规范。
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import TurndownService from 'turndown';
 import { safeFetchUrl } from './safe-fetch.js';

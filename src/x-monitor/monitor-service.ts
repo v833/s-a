@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import dotenv from 'dotenv';
 import { sendDingTalkMessage } from '../dingtalk/client.js';
-import { tregClient } from '../mastra/treg/client.js';
+import { tregClient } from '../pi/treg/client.js';
 import { accountManager } from './account-manager.js';
 import { getTweetDisplayImageUrls } from './media-helper.js';
 import { processTweetWithAI } from './translator.js';

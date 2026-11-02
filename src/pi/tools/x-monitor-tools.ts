@@ -1,4 +1,4 @@
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { accountManager } from '../../x-monitor/account-manager.js';
 import { xMonitorService } from '../../x-monitor/monitor-service.js';

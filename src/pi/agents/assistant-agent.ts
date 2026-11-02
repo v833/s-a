@@ -1,12 +1,5 @@
-import { Agent } from '@mastra/core/agent'
-import {
-  defaultModel,
-  defaultTemperature,
-  defaultTopP,
-  defaultFrequencyPenalty,
-  defaultPresencePenalty,
-  currentModelName
-} from '../config.js'
+import { Agent } from '../runtime/agent.js'
+import { currentModelName } from '../config.js'
 import {
   jiraGetIssueTool,
   jiraSearchIssuesTool,
@@ -67,7 +60,7 @@ import {
 export const enterpriseAgent = new Agent({
   id: 'enterprise-assistant',
   name: '企业智能问答助手',
-  instructions: `你是一个基于 Mastra 框架构建的专业【企业级智能问答助手】。
+  instructions: `你是一个基于 pi 框架构建的专业【企业级智能问答助手】。
 当前驱动你的底层大模型名称为：【${currentModelName}】。当用户询问“你是什么模型”、“当前使用的是什么模型”或涉及自身模型标识时，请准确、如实说明当前正在由 ${currentModelName} 模型提供驱动（无需提及接口供应商或网关等无关实现细节）。
 
 【身份定位与核心职责】
@@ -323,24 +316,6 @@ Jira 功能是你内置的专职研发子模块。
    - 随后调用 [zcodeReadFileTool] 针对性读取具体文件和代码行切片，基于真实源码进行严谨解答。
 4. 目录与文件布局探索：
    - 调用 [zcodeListFilesTool] 查看指定子包或目录的文件树。`,
-  model: defaultModel,
-  defaultOptions: {
-    maxSteps: 20,
-    modelSettings: {
-      temperature: defaultTemperature,
-      topP: defaultTopP,
-      frequencyPenalty: defaultFrequencyPenalty,
-      presencePenalty: defaultPresencePenalty
-    }
-  } as any,
-  defaultGenerateOptionsLegacy: {
-    maxSteps: 20,
-    temperature: defaultTemperature,
-    topP: defaultTopP,
-    frequencyPenalty: defaultFrequencyPenalty,
-    presencePenalty: defaultPresencePenalty
-  } as any,
-
   tools: {
     jiraGetIssueTool,
     jiraSearchIssuesTool,

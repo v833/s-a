@@ -9,7 +9,7 @@
  * 4. zcodeListFilesTool: 遍历 ZCode 目录树与文件结构
  * 5. zcodeAnalyzeModuleTool: 深度剖析指定子模块(Desktop/Web/CLI/Server/Services/RPC/Provider/UI)
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -402,6 +402,14 @@ export const zcodeReadFileTool = createTool({
 /**
  * 4. ZCode 文件与目录树遍历工具 (List)
  */
+export interface TreeNode {
+  name: string;
+  path: string;
+  type: 'dir' | 'file';
+  size?: number;
+  children?: TreeNode[];
+}
+
 export const zcodeListFilesTool = createTool({
   id: 'zcode_list_files',
   description: '遍历并列出 ZCode 仓库中指定子目录的文件与目录树结构，帮助快速摸清项目文件布局。',
@@ -415,14 +423,6 @@ export const zcodeListFilesTool = createTool({
       const rootDir = resolveZCodePath(subPath);
       if (!fs.existsSync(rootDir)) {
         return { success: false, error: `目录不存在: ${subPath}` };
-      }
-
-      interface TreeNode {
-        name: string;
-        path: string;
-        type: 'dir' | 'file';
-        size?: number;
-        children?: TreeNode[];
       }
 
       function buildTree(currentPath: string, depth: number): TreeNode[] {

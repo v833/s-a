@@ -1,13 +1,11 @@
 import http from 'node:http'
 import dotenv from 'dotenv'
-import { jiraAgent } from '../mastra/agents/index.js'
+import { jiraAgent } from '../pi/agents/index.js'
 import {
   defaultTemperature,
   defaultTopP,
-  defaultRepetitionPenalty,
-  defaultFrequencyPenalty,
-  defaultPresencePenalty
-} from '../mastra/config.js'
+  defaultRepetitionPenalty
+} from '../pi/config.js'
 import {
   verifyDingTalkSignature,
   sendDingTalkMessage,
@@ -19,12 +17,12 @@ import {
 } from './client.js'
 import { sessionManager } from './session.js'
 import { sendDingTalkImage } from './media.js'
-import { knowledgeManager } from '../mastra/knowledge/index.js'
-import { imageGenerator } from '../mastra/image/index.js'
+import { knowledgeManager } from '../pi/knowledge/index.js'
+import { imageGenerator } from '../pi/image/index.js'
 import { extractDingTalkImagesAndQuery } from './vision.js'
 import { handleXSlashCommand } from '../x-monitor/slash-handler.js'
-import { handleJevSlashCommand } from '../mastra/typesafe/slash-handler.js'
-import { judgeIsDrawIntent } from '../mastra/typesafe/index.js'
+import { handleJevSlashCommand } from '../pi/typesafe/slash-handler.js'
+import { judgeIsDrawIntent } from '../pi/typesafe/index.js'
 import type { DingTalkCallbackPayload, DingTalkMarkdownMessage } from './types.js'
 
 dotenv.config()
@@ -45,7 +43,7 @@ function buildMarkdownResponse(
     msgtype: 'markdown',
     markdown: {
       title,
-      text: `### 📋 ${title}\n\n${atText}${content}\n\n---\n*Powered by Mastra AI*`
+      text: `### 📋 ${title}\n\n${atText}${content}\n\n---\n*Powered by pi Agent*`
     },
     at: atUserId
       ? {
@@ -290,23 +288,10 @@ async function handleDingTalkWebhook(
       }
 
       console.log(
-        `🤖 正在调用 Mastra [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isFengniaoQuery ? '风鸟企业尽调' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
+        `🤖 正在调用 pi Agent [${jiraAgent.name}] 推理 (历史消息数: ${history.length}, 采样: 温度 ${defaultTemperature} / Top-p ${defaultTopP} / 惩罚 ${defaultRepetitionPenalty}, 模式: ${isVisionQuery ? '多模态图像分析' : isDeepSearchQuery ? 'DeepSearch' : isFengniaoQuery ? '风鸟企业尽调' : isJiraQuery ? 'Jira' : isAmapQuery ? '高德地图' : isV2EXQuery ? 'V2EX' : isDrawQuery ? 'AI绘图' : '通用问答'})...`
       )
       const startTime = Date.now()
-      const generateResult = await jiraAgent.generate(
-        messages as any,
-        {
-          maxSteps: 10,
-          temperature: defaultTemperature,
-          topP: defaultTopP,
-          modelSettings: {
-            temperature: defaultTemperature,
-            topP: defaultTopP,
-            frequencyPenalty: defaultFrequencyPenalty,
-            presencePenalty: defaultPresencePenalty
-          }
-        } as any
-      )
+      const generateResult = await jiraAgent.generate(messages as any)
       const durationMs = Date.now() - startTime
       let replyText = extractAgentReplyText(generateResult)
       const metrics = extractExecutionMetrics(generateResult, durationMs)
@@ -476,7 +461,7 @@ export function startDingTalkServer(port = PORT) {
     if (url === '/health' || url === '/ping') {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(
-        JSON.stringify({ status: 'ok', server: 'Mastra-Jira-Bot', time: new Date().toISOString() })
+        JSON.stringify({ status: 'ok', server: 'pi-Jira-Bot', time: new Date().toISOString() })
       )
       return
     }
@@ -506,7 +491,7 @@ export function startDingTalkServer(port = PORT) {
 
   server.listen(port, () => {
     console.log('\n====================================================')
-    console.log(`🤖 Mastra Jira 钉钉群机器人 Webhook 服务已启动！`)
+    console.log(`🤖 pi Jira 钉钉群机器人 Webhook 服务已启动！`)
     console.log(`📡 监听端口: http://localhost:${port}`)
     console.log(`🔗 Webhook 回调地址: http://<你的公网IP或域名>:${port}/webhook/dingtalk`)
     console.log(`🩺 健康检查地址: http://localhost:${port}/health`)

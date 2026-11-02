@@ -1,8 +1,8 @@
 /**
- * 企业本地知识库 Mastra 标准工具集
+ * 企业本地知识库 pi 标准工具集
  * 提供本地知识库的语义检索与主动沉淀能力
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { knowledgeManager } from './knowledge-manager.js';
 

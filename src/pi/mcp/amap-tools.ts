@@ -1,8 +1,8 @@
 /**
  * 高德地图 (Amap) MCP 标准工具集
- * 适配 Mastra 框架标准工具规范，采用双通道策略 (MCP SSE 官方服务优先 + 官方 Web 服务 REST API 极速兜底)。
+ * 适配 pi 框架标准工具规范，采用双通道策略 (MCP SSE 官方服务优先 + 官方 Web 服务 REST API 极速兜底)。
  */
-import { createTool } from '@mastra/core/tools';
+import { createTool } from '../runtime/tools.js';
 import { z } from 'zod';
 import { amapMcpManager } from './amap-client.js';
 
