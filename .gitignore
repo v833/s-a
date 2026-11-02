@@ -13,3 +13,5 @@ data/images/*
 data/sessions.json
 repos
 repos/*
+.chrome_*
+cache*/*
