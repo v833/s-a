@@ -185,11 +185,20 @@ class TwkanClient:
     def search(self, keyword):
         """搜索小說，返回候選列表或單本書籍信息"""
         self.start_browser()
-        search_url = f"https://twkan.com/search/{quote(keyword)}/1.html"
-        print(f"[*] 正在檢索: {keyword} -> {search_url}", flush=True)
-        self.page.get(search_url)
-        time.sleep(3)
-        self.wait_cf(timeout=10)
+        
+        # 優先嘗試在首頁或當前頁的搜索框中輸入搜索（繞過Cloudflare對直接搜索路由的阻攔）
+        input_box = self.page.ele('tag:input@name=searchkey') or self.page.ele('tag:input@id=searchkey') or self.page.ele('tag:input@type=text')
+        if input_box:
+            print(f"[*] 正在站內輸入檢索: {keyword}", flush=True)
+            input_box.input(f"{keyword}\n")
+            time.sleep(3)
+            self.wait_cf(timeout=15)
+        else:
+            search_url = f"https://twkan.com/search/{quote(keyword)}/1.html"
+            print(f"[*] 正在檢索: {keyword} -> {search_url}", flush=True)
+            self.page.get(search_url)
+            time.sleep(3)
+            self.wait_cf(timeout=15)
         
         soup = BeautifulSoup(self.safe_html(), 'html.parser')
         
@@ -493,7 +502,15 @@ class TwkanClient:
             if f.startswith('chapter_') and f.endswith('.json')
         ])
         
-        for cf in chapter_files:
+        # 擴展廣告與無效干擾正則
+        extended_ad_patterns = [
+            r'如欲知後事如何|如欲知后事如何',
+            r'請登陸.*?章節更多|请登陆.*?章节更多',
+            r'支持作者，支持正版|支持作者,支持正版',
+        ]
+        
+        main_chap_counter = 1
+        for idx, cf in enumerate(chapter_files, 1):
             fpath = os.path.join(cache_dir, cf)
             try:
                 with open(fpath, 'r', encoding='utf-8') as f:
@@ -503,18 +520,41 @@ class TwkanClient:
                 if self.converter:
                     c_title = self.converter(c_title)
                     c_content = self.converter(c_content)
+                
+                # 規範化章節標題：確保各類 VS Code 插件（如 NovelReader）與電子書閱讀器能精準識別
+                clean_title = re.sub(r'^第\d+章\s*', '', c_title).strip()
+                if not re.search(r'^(第[0-9一二三四五六七八九十百千]+[章節回卷篇部集]|[序楔引尾]子|序幕|尾聲|尾声|番外|後記|后记)', c_title):
+                    if any(kw in c_title for kw in ['評', '评', '書評', '书评', '前言', '背景']):
+                        final_title = f"番外卷 {c_title}"
+                    elif any(kw in c_title for kw in ['感言', '完本', '新書', '新书', '結語', '结语']):
+                        final_title = f"后记 {c_title}"
+                    else:
+                        final_title = f"第{main_chap_counter}章 {clean_title}"
+                        main_chap_counter += 1
+                else:
+                    final_title = c_title
+
                 c_lines = clean_lines(c_content)
+                # 清洗開頭重複的標題行或廣告行
+                filtered_lines = []
+                for line_idx, cl in enumerate(c_lines):
+                    if line_idx == 0 and (clean_title in cl or cl in clean_title):
+                        continue
+                    if any(re.search(p, cl) for p in extended_ad_patterns):
+                        continue
+                    filtered_lines.append(cl)
+
+                all_lines.append(final_title)
+                all_lines.extend(filtered_lines)
+                all_lines.append("")
                 
-                all_lines.append(c_title)
-                all_lines.extend(c_lines)
-                
-                total_words += sum(len(l) for l in c_lines)
+                total_words += sum(len(l) for l in filtered_lines)
                 merged_count += 1
             except Exception as e:
                 print(f"  讀取章節緩存 {cf} 失敗: {e}", flush=True)
                 
         output_text = "\n".join(all_lines) + "\n"
-        with open(output_path, 'w', encoding='utf-8') as out_f:
+        with open(output_path, 'w', encoding='utf-8-sig') as out_f:
             out_f.write(output_text)
             
         file_size_mb = os.path.getsize(output_path) / (1024 * 1024)
